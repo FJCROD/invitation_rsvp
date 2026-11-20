@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ivory: #F8F4EC;
+  --champagne: #EDE2D2;
+  --sand: #D8C5AD;
+  --taupe: #B6A58A;
+  --olive: #78816A;
+  --coffee: #604B38;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--ivory);
+  color: var(--coffee);
+  font-family: var(--font-body), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--olive);
+  color: var(--ivory);
+}
+
+@layer components {
+  .eyebrow {
+    @apply font-body text-[0.68rem] uppercase tracking-editorial text-taupe;
+  }
+  .hairline {
+    @apply h-px w-full bg-sand;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 border border-coffee bg-coffee px-7 py-3.5
+           font-body text-[0.7rem] uppercase tracking-wideish text-ivory transition-colors duration-500
+           hover:bg-transparent hover:text-coffee focus-visible:outline focus-visible:outline-2
+           focus-visible:outline-offset-4 focus-visible:outline-olive disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 border border-sand px-7 py-3.5
+           font-body text-[0.7rem] uppercase tracking-wideish text-coffee transition-colors duration-500
+           hover:border-coffee hover:bg-coffee hover:text-ivory focus-visible:outline focus-visible:outline-2
+           focus-visible:outline-offset-4 focus-visible:outline-olive;
+  }
+  .field {
+    @apply w-full border-0 border-b border-sand bg-transparent px-0 py-3 font-body text-[0.95rem] text-coffee
+           placeholder:text-taupe/80 transition-colors focus:border-olive focus:outline-none focus:ring-0;
+  }
+}
+
+/* Ecualizador del reproductor */
+@keyframes eq {
+  0%, 100% { transform: scaleY(0.25); }
+  50%      { transform: scaleY(1); }
+}
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq 1.1s ease-in-out infinite;
+}
+.eq-paused .eq-bar {
+  animation-play-state: paused;
+  transform: scaleY(0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .eq-bar { animation: none; transform: scaleY(0.6); }
+}
