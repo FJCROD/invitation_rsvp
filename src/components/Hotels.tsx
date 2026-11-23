@@ -11,7 +11,7 @@ export function Hotels({ hotels }: { hotels: HotelOption[] }) {
       <SectionHeading
         eyebrow="Hospedaje"
         title="Dónde quedarte"
-        intro="Si vienes de fuera, estas opciones cercanas cuentan con tarifa preferencial para nuestros invitados."
+        intro="Si vienes de fuera, estas opciones cercanas, comodas y lindas para nuestros invitados."
       />
       <div className="grid gap-6 md:grid-cols-2 md:gap-8">
         {hotels.map((hotel, i) => (

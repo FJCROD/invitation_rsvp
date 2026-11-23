@@ -62,11 +62,12 @@ export function Gallery({ photos }: { photos: GalleryPhoto[] }) {
 
   return (
     <Section id="galeria" tone="champagne">
-      <SectionHeading eyebrow="Momentos" title="Nuestra historia" />
-
-      <div className="columns-2 gap-3 md:columns-3 md:gap-5">
+      <SectionHeading eyebrow="Momentos" title="Nuestra historia" 
+      intro="La vida y Dios nos regalaron la dicha de encontrarnos, caminar juntos y descubrir que nuestro mejor lugar es el uno al lado del otro. Hoy, con el corazón lleno de gratitud y rodeados del amor de nuestras familias, hemos decidido unir nuestras vidas para siempre frente al altar. Queremos que seas parte de este momento tan especial, que nos acompañes con tu presencia y tus oraciones para celebrar el inicio de nuestra propia familia."
+      />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5">
         {photos.map((photo, i) => (
-          <Reveal key={photo.id} delay={(i % 3) * 0.08} className="mb-3 break-inside-avoid md:mb-5">
+          <Reveal key={photo.id} delay={(i % 3) * 0.08}>
             <button
               type="button"
               onClick={() => setActive(i)}
@@ -76,7 +77,7 @@ export function Gallery({ photos }: { photos: GalleryPhoto[] }) {
               <div className="overflow-hidden">
                 <Photo
                   photo={photo}
-                  className={`w-full ${RATIOS[i % RATIOS.length]} transition-transform duration-[1200ms] ease-out group-hover:scale-[1.04]`}
+                  className="aspect-[3/4] w-full transition-transform duration-[1200ms] ease-out group-hover:scale-[1.04]"
                 />
               </div>
             </button>
