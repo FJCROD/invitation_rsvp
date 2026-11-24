@@ -85,6 +85,19 @@ export interface InvitationData {
   itinerary: ItineraryItem[];
   gallery: GalleryPhoto[];
   hotels: HotelOption[];
+  gifts: GiftRegistry[];
   /** "supabase" si hubo respuesta válida, "fallback" si se usaron los valores por defecto */
   source: "supabase" | "fallback";
+}
+
+export interface GiftRegistry {
+  id: string;
+  store_name: string;
+  title: string;
+  event_number: string;
+  note: string;
+  url: string;
+  icon_name?: string;   // ← agrega esta línea
+  sort_order: number;
+  is_active: boolean;
 }

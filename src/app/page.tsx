@@ -14,7 +14,7 @@ import { Footer } from "@/components/Footer";
 export const revalidate = 60;
 
 export default async function Home() {
-  const { settings, itinerary, gallery, hotels } = await getInvitationData();
+  const { settings, itinerary, gallery, hotels, gifts } = await getInvitationData();
 
   return (
     <InvitationShell settings={settings}>
@@ -25,7 +25,7 @@ export default async function Home() {
         <DressCode settings={settings} />
         {settings.show_gallery && <Gallery photos={gallery} />}
         {settings.show_hotels && <Hotels hotels={hotels} />}
-        {settings.show_gifts && <Gifts settings={settings} />}
+        {settings.show_gifts && <Gifts registries={gifts} />}
         <Rsvp settings={settings} />
       </main>
       <Footer settings={settings} />
