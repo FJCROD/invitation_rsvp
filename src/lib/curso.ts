@@ -23,7 +23,7 @@ export const COURSE = {
 
   venueName: "Teatro Municipal de Zimatlán",
   venueMapsUrl:
-    "https://www.google.com/maps/search/?api=1&query=Teatro+Municipal+de+Zimatl%C3%A1n+Oaxaca",
+    "https://maps.app.goo.gl/wLA7kSehJSYAL2B77",
 
   /**
    * WhatsApp que recibirá las confirmaciones: solo dígitos con lada de país.
