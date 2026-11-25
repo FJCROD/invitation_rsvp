@@ -30,7 +30,7 @@ export const COURSE = {
    * Ejemplo para México: "5219511234567"  (52 + 1 + lada + número).
    * Si lo dejas vacío, el registro se guarda pero no se abre WhatsApp.
    */
-  whatsappNumber: "5618215965",
+  whatsappNumber: "9511281180",
 
   /** Opciones del campo "Función" del formulario */
   roles: [
