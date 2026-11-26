@@ -1,13 +1,13 @@
 /**
- * Contenido de la página principal de FranAsu Studio AI.
+ * Contenido de la página principal de AsuFran Studio AI.
  * Cambia aquí los textos y los datos de contacto.
  * Después: git add . → git commit → git push (Vercel redespliega).
  */
 export const STUDIO = {
-  name: "FranAsu Studio AI",
+  name: "AsuFran Studio AI",
   /** Parte de la marca que se resalta con color */
   nameAccent: "Studio AI",
-  nameMain: "FranAsu",
+  nameMain: "AsuFran",
 
   headline: "Ideas digitales que funcionan por ti",
   subheadline:
@@ -44,7 +44,7 @@ export const STUDIO = {
     /** Solo dígitos con lada de país, ej. "5219511234567" */
     whatsapp: "",
     email: "",
-    instagram: "", // usuario sin @, ej. "franasustudio"
+    instagram: "", // usuario sin @, ej. "AsuFranstudio"
   },
 
   footerNote: "Hecho en México",
