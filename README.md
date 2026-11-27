@@ -31,7 +31,7 @@ Los cambios en Supabase se reflejan en ≤ 60 s (ISR).
 - **Audio:** coloca tu archivo en `public/audio/morfina-humbe.mp3`, o súbelo al bucket `wedding-media` y pega su URL pública en `wedding_settings.song_url`. Si el archivo no existe, el reproductor se oculta solo.
 - **Fotos:** en `public/gallery/` o en Storage. Mientras una foto no cargue se muestra un marco elegante.
 
-- **Flores decorativas:** copia tus 4 imágenes a `public/decor/` con estos nombres exactos (Vercel distingue mayúsculas): `ImagenDecoracion1.jpeg`, `ImagenDecoracion2.jpeg`, `ImagenDecoracion3.jpeg`, `ImagenDecoracion4.jpeg`. Se usan en el hero (1 y 4), dress code (2) y cierre (3). Si falta alguna, simplemente no se muestra.
+- **Flores decorativas:** copia tus 4 imágenes a `public/decor/` con estos nombres exactos (Vercel distingue mayúsculas): `ImagenDecoracion1.png`, `ImagenDecoracion2.jpeg`, `ImagenDecoracion3.jpeg`, `ImagenDecoracion4.jpeg`. Se usan en el hero (1 y 4), dress code (2) y cierre (3). Si falta alguna, simplemente no se muestra.
 
 ## 6. Datos de ejemplo que debes reemplazar
 Nombres (Sofía & Mateo), hora (16:00), parroquia, recepción, hoteles y textos son **marcadores de posición**. También faltan `liverpool_event_number`, `liverpool_url`, `amazon_url` y `whatsapp_number` (solo dígitos con lada, ej. `5215512345678`); las tarjetas de regalos se ocultan hasta que los llenes.
