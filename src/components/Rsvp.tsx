@@ -139,7 +139,7 @@ export function Rsvp({ settings }: { settings: WeddingSettings }) {
                     ))}
                   </select>
                 </div>
-                <div>
+                {/* <div>
                   <label htmlFor="dietary" className="eyebrow">Alergias o restricciones alimenticias</label>
                   <input
                     id="dietary"
@@ -149,7 +149,7 @@ export function Rsvp({ settings }: { settings: WeddingSettings }) {
                     onChange={(e) => setDietary(e.target.value)}
                     placeholder="Opcional"
                   />
-                </div>
+                </div> */}
               </>
             ) : null}
 
