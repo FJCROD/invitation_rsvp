@@ -188,12 +188,12 @@ export function Rsvp({ settings }: { settings: WeddingSettings }) {
                 {status === "sending" ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : null}
                 {status === "sending" ? "Enviando…" : "Confirmar asistencia"}
               </button>
-              {wa ? (
+              {/* {wa ? (
                 <a href={wa} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-[0.68rem] uppercase tracking-wideish text-olive underline-offset-4 hover:underline">
                   <MessageCircle size={14} aria-hidden="true" />
                   O confirma por WhatsApp
                 </a>
-              ) : null}
+              ) : null} */}
             </div>
           </form>
         ) : (
