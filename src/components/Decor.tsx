@@ -30,7 +30,7 @@ export function Decor({ n, className = "", sizes, flip = false, priority = false
   return (
     <div className={`pointer-events-none select-none ${className}`} aria-hidden="true">
       <Image
-        src={`/decor/ImagenDecoracion${n}.jpeg`}
+        src={`/decor/ImagenDecoracion${n}.png`}
         alt=""
         width={0}
         height={0}
