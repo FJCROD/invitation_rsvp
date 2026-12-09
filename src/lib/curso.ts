@@ -27,10 +27,10 @@ export const COURSE = {
 
   /**
    * WhatsApp que recibirá las confirmaciones: solo dígitos con lada de país.
-   * Ejemplo para México: "5219511234567"  (52 + 1 + lada + número).
-   * Si lo dejas vacío, el registro se guarda pero no se abre WhatsApp.
+   * Antes era "9511281180" sin el 52, por eso wa.me lo mandaba a otro país.
+   * Correcto para México: 52 + 9511281180.
    */
-  whatsappNumber: "9511281180",
+  whatsappNumber: "529511281180",
 
   /** Opciones del campo "Función" del formulario */
   roles: [

@@ -2,6 +2,8 @@ import { STUDIO } from "@/lib/studio";
 
 const NAV = [
   { href: "#servicios", label: "Servicios" },
+  { href: "#ejemplos", label: "Ejemplos" },
+  { href: "#paquetes", label: "Paquetes" },
   { href: "#contacto", label: "Contacto" },
 ];
 

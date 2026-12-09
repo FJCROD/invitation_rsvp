@@ -51,18 +51,30 @@ export default function Home() {
               {STUDIO.subheadline}
             </p>
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              {hasWa ? (
+                <a
+                  href={`https://wa.me/${wa}?text=${encodeURIComponent(`Hola, me interesa una invitación digital con ${STUDIO.name}.`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-7 py-4 text-sm font-semibold text-[#07210F] transition hover:brightness-95"
+                >
+                  <MessageCircle size={18} aria-hidden="true" />
+                  Cotizar por WhatsApp
+                </a>
+              ) : (
+                <a
+                  href="#contacto"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#12151C] px-7 py-4 text-sm font-semibold text-white transition hover:bg-[#6D5EF5]"
+                >
+                  Quiero mi proyecto
+                  <ArrowRight size={16} aria-hidden="true" />
+                </a>
+              )}
               <a
-                href="#contacto"
-                className="inline-flex items-center gap-2 rounded-full bg-[#12151C] px-7 py-4 text-sm font-semibold text-white transition hover:bg-[#6D5EF5]"
-              >
-                Quiero mi proyecto
-                <ArrowRight size={16} aria-hidden="true" />
-              </a>
-              <a
-                href="#servicios"
+                href="#ejemplos"
                 className="inline-flex items-center rounded-full border border-black/15 bg-white px-7 py-4 text-sm font-semibold transition hover:border-[#12151C]"
               >
-                Ver servicios
+                Ver ejemplos reales
               </a>
             </div>
           </div>
@@ -89,6 +101,81 @@ export default function Home() {
                   </article>
                 );
               })}
+            </div>
+          </div>
+        </section>
+
+        {/* Ejemplos reales */}
+        <section id="ejemplos" className="scroll-mt-16 px-6 py-20 md:py-28">
+          <div className="mx-auto max-w-6xl">
+            <div className="mx-auto max-w-xl text-center">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#6D5EF5]">Ejemplos reales</p>
+              <h2 className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">Así se ven en vivo</h2>
+              <p className="mt-4 text-[#12151C]/70">Ábrelas, navega y confirma: son páginas reales, no maquetas.</p>
+            </div>
+            <div className="mt-12 grid gap-5 md:grid-cols-2">
+              {STUDIO.examples.map((ex) => (
+                <a
+                  key={ex.href}
+                  href={ex.href}
+                  className="group rounded-3xl border border-black/8 bg-white p-7 transition hover:-translate-y-1 hover:shadow-lg"
+                >
+                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#14B8A6]">{ex.tag}</p>
+                  <h3 className="mt-3 text-xl font-bold tracking-tight group-hover:text-[#6D5EF5]">{ex.title}</h3>
+                  <p className="mt-1 text-sm font-medium text-[#12151C]/60">{ex.date}</p>
+                  <p className="mt-3 text-sm leading-relaxed text-[#12151C]/70">{ex.text}</p>
+                  <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#12151C]">
+                    Ver invitación <ArrowRight size={16} aria-hidden="true" />
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Paquetes */}
+        <section id="paquetes" className="scroll-mt-16 bg-white px-6 py-20 md:py-28">
+          <div className="mx-auto max-w-6xl">
+            <div className="mx-auto max-w-xl text-center">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#6D5EF5]">Paquetes</p>
+              <h2 className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">Precios claros, sin sorpresas</h2>
+              <p className="mt-4 text-[#12151C]/70">Elige el paquete y cotízalo por WhatsApp. Precios de lanzamiento.</p>
+            </div>
+            <div className="mt-12 grid gap-5 md:grid-cols-3">
+              {STUDIO.packages.map((pkg) => (
+                <article
+                  key={pkg.name}
+                  className="flex flex-col rounded-3xl border border-black/8 bg-[#FAFAF8] p-7 transition hover:-translate-y-1 hover:shadow-lg"
+                >
+                  <h3 className="text-lg font-bold tracking-tight">{pkg.name}</h3>
+                  <p className="mt-1 text-sm text-[#12151C]/60">{pkg.note}</p>
+                  <p className="mt-5 text-4xl font-bold tracking-tight">
+                    {pkg.price}
+                    <span className="ml-1 text-base font-medium text-[#12151C]/60">MXN</span>
+                  </p>
+                  <ul className="mt-6 flex-1 space-y-2.5 text-sm leading-relaxed text-[#12151C]/75">
+                    {pkg.features.map((f) => (
+                      <li key={f} className="flex gap-2">
+                        <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#14B8A6]" aria-hidden="true" />
+                        {f}
+                      </li>
+                    ))}
+                  </ul>
+                  <a
+                    href={
+                      hasWa
+                        ? `https://wa.me/${wa}?text=${encodeURIComponent(`Hola, me interesa el paquete ${pkg.name} (${pkg.price} MXN) para mi evento.`)}`
+                        : "#contacto"
+                    }
+                    target={hasWa ? "_blank" : undefined}
+                    rel={hasWa ? "noopener noreferrer" : undefined}
+                    className="mt-7 inline-flex items-center justify-center gap-2 rounded-full bg-[#12151C] px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-[#6D5EF5]"
+                  >
+                    <MessageCircle size={16} aria-hidden="true" />
+                    Quiero el {pkg.name}
+                  </a>
+                </article>
+              ))}
             </div>
           </div>
         </section>
