@@ -454,7 +454,7 @@ begin
   v_end_time := v_local_time + make_interval(mins => v_service.duracion_minutos);
   v_weekday := extract(dow from v_local_date)::int;
 
-  if p_inicio < now() + make_interval(hours => v_business.anticipacion_minima_horas::double precision) then
+  if p_inicio < now() + make_interval(secs => (v_business.anticipacion_minima_horas * 3600)::double precision) then
     raise exception 'Ese horario ya no se puede apartar; elige uno con más anticipación.';
   end if;
   if v_local_date > ((now() at time zone v_business.zona_horaria)::date + v_business.dias_maximos_apartar) then
