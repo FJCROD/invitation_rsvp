@@ -1,0 +1,677 @@
+-- =====================================================================
+-- Fiesco Studio — página de barbería con citas (multi-negocio)
+-- Correr en Supabase → SQL Editor. Es re-ejecutable: no borra datos ni
+-- sobrescribe ediciones hechas desde el panel (el seed usa ON CONFLICT
+-- DO NOTHING). No toca las tablas de AsuFran (boda/curso).
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+create extension if not exists btree_gist;
+
+-- ---------------------------------------------------------------------
+-- Tablas
+-- ---------------------------------------------------------------------
+create table if not exists public.businesses (
+  id uuid primary key default gen_random_uuid(),
+  nombre text not null,
+  slug text not null unique,
+  whatsapp text,
+  direccion text,
+  url_mapa text,
+  url_resenas_google text,
+  instagram text,
+  facebook text,
+  tiktok text,
+  zona_horaria text not null default 'America/Mexico_City',
+  anticipacion_minima_horas numeric not null default 1,
+  dias_maximos_apartar int not null default 14,
+  activo boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  rol text not null default 'admin' check (rol in ('admin', 'staff')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.services (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  nombre text not null,
+  descripcion text,
+  precio numeric(10, 2) not null default 0,
+  duracion_minutos int not null default 45 check (duracion_minutos > 0),
+  activo boolean not null default true,
+  orden int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.barbers (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  nombre text not null,
+  especialidad text,
+  foto_url text,
+  activo boolean not null default true,
+  orden int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.barber_schedules (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  barber_id uuid not null references public.barbers (id) on delete cascade,
+  dia_semana int not null check (dia_semana between 0 and 6), -- 0 domingo
+  trabaja boolean not null default false,
+  hora_entrada time,
+  hora_salida time,
+  comida_inicio time,
+  comida_fin time,
+  unique (barber_id, dia_semana)
+);
+
+create table if not exists public.business_hours (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  dia_semana int not null check (dia_semana between 0 and 6),
+  abierto boolean not null default true,
+  hora_apertura time,
+  hora_cierre time,
+  unique (business_id, dia_semana)
+);
+
+create table if not exists public.special_closures (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  fecha_inicio date not null,
+  fecha_fin date not null,
+  motivo text not null default 'Cerrado',
+  created_at timestamptz not null default now(),
+  check (fecha_fin >= fecha_inicio)
+);
+
+create table if not exists public.appointments (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  barber_id uuid not null references public.barbers (id) on delete restrict,
+  service_id uuid references public.services (id) on delete set null,
+  cliente_nombre text not null,
+  cliente_telefono text not null,
+  inicio timestamptz not null,
+  fin timestamptz not null,
+  estado text not null default 'pendiente'
+    check (estado in ('pendiente', 'confirmada', 'cancelada', 'completada', 'no_llego')),
+  origen text not null default 'web' check (origen in ('web', 'manual')),
+  acepta_whatsapp boolean not null default false,
+  recordatorio_enviado_en timestamptz,
+  notas text,
+  created_at timestamptz not null default now(),
+  check (fin > inicio)
+);
+
+create table if not exists public.appointment_blocks (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  barber_id uuid references public.barbers (id) on delete cascade, -- null = todo el negocio
+  inicio timestamptz not null,
+  fin timestamptz not null,
+  motivo text not null default 'Bloqueado',
+  created_at timestamptz not null default now(),
+  check (fin > inicio)
+);
+
+create table if not exists public.promotions (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  titulo text not null,
+  descripcion text,
+  activo boolean not null default true,
+  vigencia_inicio date,
+  vigencia_fin date,
+  orden int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.gallery_items (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  foto_url text not null,
+  categoria text not null default 'cortes',
+  activo boolean not null default true,
+  orden int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.products (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  nombre text not null,
+  descripcion text,
+  precio numeric(10, 2) not null default 0,
+  foto_url text,
+  disponible boolean not null default true,
+  orden int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_appointments_business_inicio
+  on public.appointments (business_id, inicio);
+create index if not exists idx_appointments_barber_inicio
+  on public.appointments (barber_id, inicio);
+create index if not exists idx_blocks_business_inicio
+  on public.appointment_blocks (business_id, inicio);
+create index if not exists idx_services_business on public.services (business_id, orden);
+create index if not exists idx_barbers_business on public.barbers (business_id, orden);
+create index if not exists idx_profiles_business on public.profiles (business_id);
+
+-- Anti doble-reserva a nivel base de datos: un barbero no puede tener dos
+-- citas activas traslapadas, ni por la web ni capturadas a mano.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'appointments_no_overlap'
+  ) then
+    alter table public.appointments
+      add constraint appointments_no_overlap
+      exclude using gist (
+        barber_id with =,
+        tstzrange(inicio, fin) with &&
+      ) where (estado in ('pendiente', 'confirmada'));
+  end if;
+end $$;
+
+-- Una cita (también manual) no puede caer sobre un bloqueo, y un bloqueo
+-- no puede caer sobre una cita activa.
+create or replace function public.check_appointment_against_blocks()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.estado in ('pendiente', 'confirmada') and exists (
+    select 1 from public.appointment_blocks b
+    where b.business_id = new.business_id
+      and (b.barber_id is null or b.barber_id = new.barber_id)
+      and tstzrange(b.inicio, b.fin) && tstzrange(new.inicio, new.fin)
+  ) then
+    raise exception 'Ese horario está bloqueado para este barbero.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_appointments_blocks on public.appointments;
+create trigger trg_appointments_blocks
+  before insert or update of inicio, fin, barber_id, estado
+  on public.appointments
+  for each row execute function public.check_appointment_against_blocks();
+
+create or replace function public.check_block_against_appointments()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if exists (
+    select 1 from public.appointments a
+    where a.business_id = new.business_id
+      and a.estado in ('pendiente', 'confirmada')
+      and (new.barber_id is null or a.barber_id = new.barber_id)
+      and tstzrange(a.inicio, a.fin) && tstzrange(new.inicio, new.fin)
+  ) then
+    raise exception 'Ya hay una cita activa en ese horario; cancélala o muévela antes de bloquear.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_blocks_appointments on public.appointment_blocks;
+create trigger trg_blocks_appointments
+  before insert or update of inicio, fin, barber_id
+  on public.appointment_blocks
+  for each row execute function public.check_block_against_appointments();
+
+-- ---------------------------------------------------------------------
+-- Helpers de permisos
+-- ---------------------------------------------------------------------
+create or replace function public.is_business_member(p_business_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and business_id = p_business_id
+  );
+$$;
+
+create or replace function public.is_business_admin(p_business_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and business_id = p_business_id and rol = 'admin'
+  );
+$$;
+
+create or replace function public.is_business_slug_admin(p_slug text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles pr
+    join public.businesses b on b.id = pr.business_id
+    where pr.id = auth.uid() and pr.rol = 'admin' and b.slug = p_slug
+  );
+$$;
+
+-- ---------------------------------------------------------------------
+-- Row Level Security
+-- ---------------------------------------------------------------------
+alter table public.businesses enable row level security;
+alter table public.profiles enable row level security;
+alter table public.services enable row level security;
+alter table public.barbers enable row level security;
+alter table public.barber_schedules enable row level security;
+alter table public.business_hours enable row level security;
+alter table public.special_closures enable row level security;
+alter table public.appointments enable row level security;
+alter table public.appointment_blocks enable row level security;
+alter table public.promotions enable row level security;
+alter table public.gallery_items enable row level security;
+alter table public.products enable row level security;
+
+-- Negocio: público lee negocios activos; el admin edita el suyo.
+drop policy if exists businesses_public_read on public.businesses;
+create policy businesses_public_read on public.businesses
+  for select to anon, authenticated
+  using (activo or public.is_business_member(id));
+drop policy if exists businesses_admin_update on public.businesses;
+create policy businesses_admin_update on public.businesses
+  for update to authenticated
+  using (public.is_business_admin(id))
+  with check (public.is_business_admin(id));
+
+-- Perfiles: cada quien ve el suyo; el admin administra los de su negocio.
+-- El primer admin se inserta desde el SQL Editor (ver docs/fiesco-studio.md).
+drop policy if exists profiles_read on public.profiles;
+create policy profiles_read on public.profiles
+  for select to authenticated
+  using (id = auth.uid() or public.is_business_admin(business_id));
+drop policy if exists profiles_admin_write on public.profiles;
+create policy profiles_admin_write on public.profiles
+  for all to authenticated
+  using (public.is_business_admin(business_id))
+  with check (public.is_business_admin(business_id));
+
+-- Tablas de configuración/contenido: lectura pública si el negocio está
+-- activo; escritura solo admin de ese negocio.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'services', 'barbers', 'barber_schedules', 'business_hours',
+    'special_closures', 'promotions', 'gallery_items', 'products'
+  ]
+  loop
+    execute format('drop policy if exists %I_public_read on public.%I', t, t);
+    execute format(
+      'create policy %I_public_read on public.%I for select to anon, authenticated '
+      'using (exists (select 1 from public.businesses b where b.id = business_id and b.activo) '
+      'or public.is_business_member(business_id))',
+      t, t
+    );
+    execute format('drop policy if exists %I_admin_write on public.%I', t, t);
+    execute format(
+      'create policy %I_admin_write on public.%I for all to authenticated '
+      'using (public.is_business_admin(business_id)) '
+      'with check (public.is_business_admin(business_id))',
+      t, t
+    );
+  end loop;
+end $$;
+
+-- Citas y bloqueos: NUNCA públicos (traen teléfonos). Solo miembros del
+-- negocio. El público crea citas únicamente por la RPC create_appointment.
+drop policy if exists appointments_member_all on public.appointments;
+create policy appointments_member_all on public.appointments
+  for all to authenticated
+  using (public.is_business_member(business_id))
+  with check (public.is_business_member(business_id));
+
+drop policy if exists blocks_member_all on public.appointment_blocks;
+create policy blocks_member_all on public.appointment_blocks
+  for all to authenticated
+  using (public.is_business_member(business_id))
+  with check (public.is_business_member(business_id));
+
+-- ---------------------------------------------------------------------
+-- RPC pública: rangos ocupados sin datos personales
+-- ---------------------------------------------------------------------
+create or replace function public.get_availability(
+  p_business_slug text,
+  p_from date,
+  p_to date
+)
+returns table (barber_id uuid, inicio timestamptz, fin timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select a.barber_id, a.inicio, a.fin
+  from public.appointments a
+  join public.businesses b on b.id = a.business_id
+  where b.slug = p_business_slug and b.activo
+    and a.estado in ('pendiente', 'confirmada')
+    and a.inicio < (p_to + 1)::timestamp at time zone b.zona_horaria
+    and a.fin > p_from::timestamp at time zone b.zona_horaria
+  union all
+  select bl.barber_id, bl.inicio, bl.fin
+  from public.appointment_blocks bl
+  join public.businesses b on b.id = bl.business_id
+  where b.slug = p_business_slug and b.activo
+    and bl.inicio < (p_to + 1)::timestamp at time zone b.zona_horaria
+    and bl.fin > p_from::timestamp at time zone b.zona_horaria;
+$$;
+
+-- ---------------------------------------------------------------------
+-- RPC pública: crear cita validando TODO en el servidor
+-- ---------------------------------------------------------------------
+create or replace function public.create_appointment(
+  p_business_slug text,
+  p_service_id uuid,
+  p_barber_id uuid, -- null = sin preferencia
+  p_inicio timestamptz,
+  p_cliente_nombre text,
+  p_cliente_telefono text,
+  p_acepta_whatsapp boolean
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_business public.businesses%rowtype;
+  v_service public.services%rowtype;
+  v_barber public.barbers%rowtype;
+  v_fin timestamptz;
+  v_local_date date;
+  v_local_time time;
+  v_end_time time;
+  v_weekday int;
+  v_hours public.business_hours%rowtype;
+  v_phone text;
+  v_appointment public.appointments%rowtype;
+  v_found boolean := false;
+begin
+  select * into v_business from public.businesses
+  where slug = p_business_slug and activo;
+  if not found then
+    raise exception 'Negocio no disponible.';
+  end if;
+
+  select * into v_service from public.services
+  where id = p_service_id and business_id = v_business.id and activo;
+  if not found then
+    raise exception 'Ese servicio ya no está disponible.';
+  end if;
+
+  if coalesce(trim(p_cliente_nombre), '') = '' or length(trim(p_cliente_nombre)) < 2 then
+    raise exception 'Escribe tu nombre.';
+  end if;
+  if not coalesce(p_acepta_whatsapp, false) then
+    raise exception 'Acepta que te contacten por WhatsApp para confirmar tu cita.';
+  end if;
+
+  v_phone := regexp_replace(coalesce(p_cliente_telefono, ''), '\D', '', 'g');
+  if v_phone ~ '^52[0-9]{10}$' then
+    v_phone := substring(v_phone from 3);
+  end if;
+  if v_phone !~ '^[0-9]{10}$' then
+    raise exception 'Escribe un teléfono mexicano válido de 10 dígitos.';
+  end if;
+
+  v_fin := p_inicio + make_interval(mins => v_service.duracion_minutos);
+  v_local_date := (p_inicio at time zone v_business.zona_horaria)::date;
+  v_local_time := (p_inicio at time zone v_business.zona_horaria)::time;
+  v_end_time := v_local_time + make_interval(mins => v_service.duracion_minutos);
+  v_weekday := extract(dow from v_local_date)::int;
+
+  if p_inicio < now() + make_interval(hours => v_business.anticipacion_minima_horas::double precision) then
+    raise exception 'Ese horario ya no se puede apartar; elige uno con más anticipación.';
+  end if;
+  if v_local_date > ((now() at time zone v_business.zona_horaria)::date + v_business.dias_maximos_apartar) then
+    raise exception 'Todavía no se puede apartar para esa fecha.';
+  end if;
+
+  if exists (
+    select 1 from public.special_closures c
+    where c.business_id = v_business.id
+      and v_local_date between c.fecha_inicio and c.fecha_fin
+  ) then
+    raise exception 'El negocio está cerrado ese día.';
+  end if;
+
+  select * into v_hours from public.business_hours
+  where business_id = v_business.id and dia_semana = v_weekday;
+  if not found or not v_hours.abierto
+     or v_local_time < v_hours.hora_apertura
+     or v_end_time > v_hours.hora_cierre then
+    raise exception 'Ese horario está fuera del horario de atención.';
+  end if;
+
+  -- Buscar barbero válido (el elegido, o el primero libre sin preferencia).
+  for v_barber in
+    select b.* from public.barbers b
+    where b.business_id = v_business.id and b.activo
+      and (p_barber_id is null or b.id = p_barber_id)
+    order by b.orden, b.nombre
+  loop
+    if exists (
+      select 1 from public.barber_schedules s
+      where s.barber_id = v_barber.id
+        and s.dia_semana = v_weekday
+        and s.trabaja
+        and v_local_time >= s.hora_entrada
+        and v_end_time <= s.hora_salida
+        and (
+          s.comida_inicio is null or s.comida_fin is null
+          or v_end_time <= s.comida_inicio
+          or v_local_time >= s.comida_fin
+        )
+    ) and not exists (
+      select 1 from public.appointments a
+      where a.barber_id = v_barber.id
+        and a.estado in ('pendiente', 'confirmada')
+        and tstzrange(a.inicio, a.fin) && tstzrange(p_inicio, v_fin)
+    ) and not exists (
+      select 1 from public.appointment_blocks bl
+      where bl.business_id = v_business.id
+        and (bl.barber_id is null or bl.barber_id = v_barber.id)
+        and tstzrange(bl.inicio, bl.fin) && tstzrange(p_inicio, v_fin)
+    ) then
+      v_found := true;
+      exit;
+    end if;
+  end loop;
+
+  if not v_found then
+    raise exception 'Ese horario ya no está disponible. Elige otro, por favor.';
+  end if;
+
+  insert into public.appointments (
+    business_id, barber_id, service_id, cliente_nombre, cliente_telefono,
+    inicio, fin, estado, origen, acepta_whatsapp
+  ) values (
+    v_business.id, v_barber.id, v_service.id, trim(p_cliente_nombre), v_phone,
+    p_inicio, v_fin, 'pendiente', 'web', true
+  )
+  returning * into v_appointment;
+
+  return jsonb_build_object(
+    'id', v_appointment.id,
+    'barber_id', v_appointment.barber_id,
+    'barber_nombre', v_barber.nombre,
+    'inicio', v_appointment.inicio,
+    'fin', v_appointment.fin,
+    'estado', v_appointment.estado
+  );
+exception
+  when exclusion_violation then
+    raise exception 'Ese horario se acaba de ocupar. Elige otro, por favor.';
+end;
+$$;
+
+revoke all on function public.get_availability(text, date, date) from public;
+grant execute on function public.get_availability(text, date, date) to anon, authenticated;
+revoke all on function public.create_appointment(text, uuid, uuid, timestamptz, text, text, boolean) from public;
+grant execute on function public.create_appointment(text, uuid, uuid, timestamptz, text, text, boolean) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Storage: fotos de galería/productos/barberos
+-- Ruta esperada: gallery/<slug-del-negocio>/<archivo>
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('gallery', 'gallery', true)
+on conflict (id) do nothing;
+
+drop policy if exists gallery_public_read on storage.objects;
+create policy gallery_public_read on storage.objects
+  for select to anon, authenticated
+  using (bucket_id = 'gallery');
+
+drop policy if exists gallery_admin_write on storage.objects;
+create policy gallery_admin_write on storage.objects
+  for all to authenticated
+  using (
+    bucket_id = 'gallery'
+    and public.is_business_slug_admin((storage.foldername(name))[1])
+  )
+  with check (
+    bucket_id = 'gallery'
+    and public.is_business_slug_admin((storage.foldername(name))[1])
+  );
+
+-- ---------------------------------------------------------------------
+-- Seed de Fiesco Studio (datos de ejemplo editables desde el panel;
+-- re-correr este SQL no los sobrescribe)
+-- ---------------------------------------------------------------------
+insert into public.businesses (
+  id, nombre, slug, whatsapp, direccion, instagram, zona_horaria,
+  anticipacion_minima_horas, dias_maximos_apartar, activo
+) values (
+  '10000000-0000-4000-8000-000000000001', 'Fiesco Studio', 'fiesco-studio',
+  null, 'Cuautitlán Izcalli, Estado de México',
+  'https://www.instagram.com/fiesco_studio/', 'America/Mexico_City', 1, 14, true
+) on conflict (id) do nothing;
+
+insert into public.services (id, business_id, nombre, descripcion, precio, duracion_minutos, orden) values
+  ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Corte', 'Corte a tijera y máquina, lavado y peinado.', 250, 45, 1),
+  ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Corte + barba', 'Corte completo y arreglo de barba con toalla caliente.', 380, 75, 2),
+  ('20000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', 'Barba', 'Perfilado y arreglo de barba.', 180, 30, 3),
+  ('20000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'Botox capilar', 'Tratamiento de reconstrucción capilar.', 650, 90, 4),
+  ('20000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000001', 'Alisado', 'Alisado capilar con diagnóstico previo.', 900, 120, 5),
+  ('20000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000001', 'Diagnóstico capilar', 'Revisión del cabello y recomendación de tratamiento.', 150, 30, 6)
+on conflict (id) do nothing;
+
+insert into public.barbers (id, business_id, nombre, especialidad, orden) values
+  ('30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Barbero 1', 'Cortes clásicos y fades', 1),
+  ('30000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Barbero 2', 'Barba y diseños', 2),
+  ('30000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', 'Especialista capilar', 'Botox capilar y alisado', 3)
+on conflict (id) do nothing;
+
+-- Horario del negocio: lunes a sábado 10:00-20:00, domingo cerrado.
+insert into public.business_hours (id, business_id, dia_semana, abierto, hora_apertura, hora_cierre)
+select
+  ('50000000-0000-4000-8000-' || lpad(dia::text, 12, '0'))::uuid,
+  '10000000-0000-4000-8000-000000000001',
+  dia,
+  dia <> 0,
+  case when dia = 0 then null else time '10:00' end,
+  case when dia = 0 then null else time '20:00' end
+from generate_series(0, 6) as dia
+on conflict (id) do nothing;
+
+-- Turnos: Barbero 1 lun-sáb 10-19 comida 14-15; Barbero 2 mar-sáb 11-20
+-- comida 15-16; Especialista mié-sáb 10-18 comida 13-14.
+insert into public.barber_schedules
+  (id, business_id, barber_id, dia_semana, trabaja, hora_entrada, hora_salida, comida_inicio, comida_fin)
+select
+  ('40000000-0000-4000-8000-' || lpad((100 + dia)::text, 12, '0'))::uuid,
+  '10000000-0000-4000-8000-000000000001',
+  '30000000-0000-4000-8000-000000000001',
+  dia, dia between 1 and 6,
+  case when dia between 1 and 6 then time '10:00' end,
+  case when dia between 1 and 6 then time '19:00' end,
+  case when dia between 1 and 6 then time '14:00' end,
+  case when dia between 1 and 6 then time '15:00' end
+from generate_series(0, 6) as dia
+on conflict (id) do nothing;
+
+insert into public.barber_schedules
+  (id, business_id, barber_id, dia_semana, trabaja, hora_entrada, hora_salida, comida_inicio, comida_fin)
+select
+  ('40000000-0000-4000-8000-' || lpad((200 + dia)::text, 12, '0'))::uuid,
+  '10000000-0000-4000-8000-000000000001',
+  '30000000-0000-4000-8000-000000000002',
+  dia, dia between 2 and 6,
+  case when dia between 2 and 6 then time '11:00' end,
+  case when dia between 2 and 6 then time '20:00' end,
+  case when dia between 2 and 6 then time '15:00' end,
+  case when dia between 2 and 6 then time '16:00' end
+from generate_series(0, 6) as dia
+on conflict (id) do nothing;
+
+insert into public.barber_schedules
+  (id, business_id, barber_id, dia_semana, trabaja, hora_entrada, hora_salida, comida_inicio, comida_fin)
+select
+  ('40000000-0000-4000-8000-' || lpad((300 + dia)::text, 12, '0'))::uuid,
+  '10000000-0000-4000-8000-000000000001',
+  '30000000-0000-4000-8000-000000000003',
+  dia, dia between 3 and 6,
+  case when dia between 3 and 6 then time '10:00' end,
+  case when dia between 3 and 6 then time '18:00' end,
+  case when dia between 3 and 6 then time '13:00' end,
+  case when dia between 3 and 6 then time '14:00' end
+from generate_series(0, 6) as dia
+on conflict (id) do nothing;
+
+insert into public.promotions (id, business_id, titulo, descripcion, orden) values
+  ('60000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001',
+   'Martes de barba', 'Arreglo de barba con precio especial los martes. Pregunta en el studio.', 1),
+  ('60000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001',
+   'Diagnóstico capilar', '¿Botox o alisado? Primero revisamos tu cabello y te decimos qué te conviene.', 2)
+on conflict (id) do nothing;
+
+insert into public.gallery_items (id, business_id, foto_url, categoria, orden) values
+  ('70000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&fit=crop&w=900&q=80', 'cortes', 1),
+  ('70000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'https://images.unsplash.com/photo-1585747860715-2ba37e788b70?auto=format&fit=crop&w=900&q=80', 'studio', 2),
+  ('70000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', 'https://images.unsplash.com/photo-1621605815971-fbc98d665033?auto=format&fit=crop&w=900&q=80', 'barba', 3),
+  ('70000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'https://images.unsplash.com/photo-1599351431202-1e0f0137899a?auto=format&fit=crop&w=900&q=80', 'barba', 4),
+  ('70000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000001', 'https://images.unsplash.com/photo-1605497788044-5a32c7078486?auto=format&fit=crop&w=900&q=80', 'cortes', 5),
+  ('70000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000001', 'https://images.unsplash.com/photo-1567894340315-735d7c361db0?auto=format&fit=crop&w=900&q=80', 'studio', 6)
+on conflict (id) do nothing;
+
+insert into public.products (id, business_id, nombre, descripcion, precio, orden) values
+  ('80000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Cera mate', 'Fijación media, acabado natural.', 220, 1),
+  ('80000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Aceite para barba', 'Hidrata y da brillo sin dejar grasa.', 260, 2),
+  ('80000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', 'Shampoo sin sal', 'Ideal después de botox o alisado.', 240, 3),
+  ('80000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'Bálsamo para barba', 'Suaviza y ayuda a peinar.', 230, 4)
+on conflict (id) do nothing;
