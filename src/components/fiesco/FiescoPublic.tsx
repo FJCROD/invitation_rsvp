@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   addDays,
   calendarDays,
@@ -15,16 +15,18 @@ import {
   loadPublicData,
   waLink,
 } from "@/lib/fiesco/data";
-import type { BusyRange, PublicData } from "@/lib/fiesco/types";
+import type { BusinessMeta, BusyRange, PublicData } from "@/lib/fiesco/types";
+import { accentColor } from "@/lib/fiesco/types";
 
-/* Acento dorado apagado sobre blanco/negro premium */
-const GOLD = "#C6A15B";
+/* Acento del negocio (businesses.color_acento) vía variable CSS;
+   accentColor() valida el hex y cae al dorado por defecto. */
+const GOLD = "var(--barber-accent)";
 const inputCls =
-  "min-h-[48px] w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-neutral-950 focus:ring-2 focus:ring-[#C6A15B]/40 sm:text-sm";
+  "min-h-[48px] w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-neutral-950 focus:ring-2 focus:ring-[color:var(--barber-accent)] sm:text-sm";
 const labelCls =
   "mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-neutral-500";
 const focusCls =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A15B] focus-visible:ring-offset-2";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--barber-accent)] focus-visible:ring-offset-2";
 const WEEKDAYS = [
   "Domingo",
   "Lunes",
@@ -116,8 +118,14 @@ function IconWhatsApp({ className = "h-7 w-7" }: { className?: string }) {
   );
 }
 
-export default function FiescoPublic() {
-  const [data, setData] = useState<PublicData | null>(null);
+export default function FiescoPublic({
+  slug,
+  initialBusiness,
+}: {
+  slug: string;
+  initialBusiness: BusinessMeta;
+}) {
+  const [data, setData] = useState<PublicData | null | undefined>(undefined);
   const [busy, setBusy] = useState<BusyRange[]>([]);
   const [galleryFilter, setGalleryFilter] = useState("todas");
 
@@ -139,12 +147,15 @@ export default function FiescoPublic() {
 
   useEffect(() => {
     let alive = true;
-    loadPublicData().then(async (loaded) => {
+    loadPublicData(slug).then(async (loaded) => {
       if (!alive) return;
       setData(loaded);
+      if (!loaded) return;
+      if (loaded.business.estado_servicio === "suspendido") return;
       if (loaded.services[0]) setServiceId(loaded.services[0].id);
       const today = dateInTz(new Date(), loaded.business.zona_horaria);
       const ranges = await loadBusyRanges(
+        slug,
         today,
         addDays(today, loaded.business.dias_maximos_apartar),
       );
@@ -153,7 +164,7 @@ export default function FiescoPublic() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [slug]);
 
   const service = data?.services.find((s) => s.id === serviceId) ?? data?.services[0];
 
@@ -182,12 +193,96 @@ export default function FiescoPublic() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days]);
 
+  const accent = accentColor(data?.business.color_acento ?? initialBusiness.color_acento);
+  const accentStyle = { "--barber-accent": accent } as CSSProperties;
+
+  // Suspendido por pago no reflejado: pantalla neutra, sin mencionar
+  // pago/deuda/renta, sin contenido ni formulario. Los datos del negocio
+  // siguen guardados; al reactivar, la página vuelve tal cual.
+  const suspendedBusiness =
+    data?.business.estado_servicio === "suspendido"
+      ? data.business
+      : initialBusiness.estado_servicio === "suspendido"
+        ? initialBusiness
+        : null;
+  if (suspendedBusiness) {
+    return (
+      <main
+        style={accentStyle}
+        className="flex min-h-screen flex-col items-center justify-center bg-neutral-950 px-5 py-16 text-center text-white"
+      >
+        {suspendedBusiness.logo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={suspendedBusiness.logo_url} alt={suspendedBusiness.nombre} className="max-h-28 w-auto object-contain" />
+        ) : (
+          <p className="font-display text-5xl font-semibold tracking-wide">{suspendedBusiness.nombre}</p>
+        )}
+        <div className="mt-6 h-px w-16" style={{ backgroundColor: GOLD }} aria-hidden />
+        <h1 className="mt-6 font-display text-3xl font-semibold sm:text-4xl">
+          Página temporalmente no disponible
+        </h1>
+        <p className="mt-3 max-w-md text-sm leading-relaxed text-neutral-300">
+          Estamos haciendo ajustes en esta página. Para información o para
+          agendar, contacta directamente a {suspendedBusiness.nombre}.
+        </p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          {suspendedBusiness.whatsapp && (
+            <a
+              href={waLink(suspendedBusiness.whatsapp, `Hola ${suspendedBusiness.nombre}, quiero información para una cita.`)}
+              target="_blank" rel="noreferrer"
+              className={`inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#25D366] px-7 py-3 text-sm font-semibold text-white transition hover:brightness-110 ${focusCls}`}
+            >
+              <IconWhatsApp className="h-5 w-5" /> WhatsApp
+            </a>
+          )}
+          {suspendedBusiness.instagram && (
+            <a
+              href={suspendedBusiness.instagram}
+              target="_blank" rel="noreferrer"
+              className={`inline-flex min-h-[48px] items-center rounded-full border border-neutral-600 px-7 py-3 text-sm font-semibold text-white transition hover:border-white ${focusCls}`}
+            >
+              Instagram
+            </a>
+          )}
+        </div>
+        <p className="mt-14 text-xs text-neutral-500">
+          Desarrollado por{" "}
+          <a href="/" className={`font-semibold text-neutral-300 underline-offset-4 transition hover:text-white hover:underline ${focusCls}`}>
+            AsuFran Studio AI
+          </a>
+        </p>
+      </main>
+    );
+  }
+
+  if (data === undefined) {
+    return (
+      <main
+        style={accentStyle}
+        className="flex min-h-screen flex-col items-center justify-center gap-3 bg-neutral-950 px-5 text-center text-white"
+      >
+        {initialBusiness.logo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={initialBusiness.logo_url} alt={initialBusiness.nombre} className="max-h-24 w-auto object-contain" />
+        ) : (
+          <p className="font-display text-4xl font-semibold tracking-wide">{initialBusiness.nombre}</p>
+        )}
+        <div className="mt-2 h-px w-16 animate-pulse" style={{ backgroundColor: GOLD }} aria-hidden />
+      </main>
+    );
+  }
+
   if (!data) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-neutral-950 text-white">
-        <p className="font-display text-4xl font-semibold tracking-wide">FIESCO</p>
-        <p className="text-[0.65rem] uppercase tracking-[0.5em] text-neutral-400">Studio</p>
-        <div className="mt-2 h-px w-16 animate-pulse" style={{ backgroundColor: GOLD }} aria-hidden />
+      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-neutral-950 px-5 text-center text-white">
+        <p className="text-[0.68rem] font-bold uppercase tracking-[0.35em] text-neutral-400">404</p>
+        <h1 className="font-display text-4xl font-semibold">Esta barbería no existe</h1>
+        <p className="max-w-sm text-sm text-neutral-400">
+          Revisa el enlace o pide a la barbería su dirección correcta.
+        </p>
+        <a href="/" className="mt-3 inline-flex min-h-[48px] items-center rounded-full bg-white px-7 py-3 text-sm font-semibold text-neutral-950">
+          Ir al inicio
+        </a>
       </main>
     );
   }
@@ -251,6 +346,7 @@ export default function FiescoPublic() {
     setSubmitting(true);
     try {
       const result = await createAppointment({
+        slug,
         serviceId: service.id,
         barberId: barberId === "any" ? null : barberId,
         startUtcIso: slot.startUtc,
@@ -266,7 +362,7 @@ export default function FiescoPublic() {
       });
       const today = dateInTz(new Date(), business.zona_horaria);
       setBusy(
-        await loadBusyRanges(today, addDays(today, business.dias_maximos_apartar)),
+        await loadBusyRanges(slug, today, addDays(today, business.dias_maximos_apartar)),
       );
       scrollToId("citas");
     } catch (e) {
@@ -277,7 +373,7 @@ export default function FiescoPublic() {
   }
 
   const whatsappAppointmentMessage = confirmed
-    ? `Hola Fiesco Studio, soy ${name}. Aparté una cita desde la página: ${confirmed.serviceName} con ${confirmed.barberName} el ${formatDateLong(confirmed.date)} a las ${confirmed.time}. ¿Me la confirman?`
+    ? `Hola ${business.nombre}, soy ${name}. Aparté una cita desde la página: ${confirmed.serviceName} con ${confirmed.barberName} el ${formatDateLong(confirmed.date)} a las ${confirmed.time}. ¿Me la confirman?`
     : "";
 
   const navLinks = [
@@ -290,7 +386,7 @@ export default function FiescoPublic() {
   ] as const;
 
   return (
-    <main className="min-h-screen bg-white font-body text-neutral-900 antialiased">
+    <main style={accentStyle} className="min-h-screen bg-white font-body text-neutral-900 antialiased">
       {data.configWarning && (
         <div className="bg-amber-100 px-4 py-2.5 text-center text-xs font-medium text-amber-900">
           {data.configWarning}
@@ -300,11 +396,13 @@ export default function FiescoPublic() {
       {/* Barra superior */}
       <nav className="sticky top-0 z-40 border-b border-white/10 bg-neutral-950/90 text-white backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-          <a href="#inicio" className={`flex items-baseline gap-2 ${focusCls}`}>
-            <span className="font-display text-2xl font-semibold tracking-wide">FIESCO</span>
-            <span className="hidden text-[0.6rem] uppercase tracking-[0.4em] text-neutral-400 sm:inline">
-              Studio
-            </span>
+          <a href="#inicio" className={`flex min-w-0 items-center gap-2 ${focusCls}`} aria-label={business.nombre}>
+            {business.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={business.logo_url} alt={business.nombre} className="h-10 w-auto max-w-[180px] object-contain" />
+            ) : (
+              <span className="truncate font-display text-2xl font-semibold tracking-wide">{business.nombre}</span>
+            )}
           </a>
           <div className="hidden items-center gap-6 text-sm text-neutral-300 lg:flex">
             {navLinks.map(([label, id]) => (
@@ -342,17 +440,23 @@ export default function FiescoPublic() {
             className="text-[0.68rem] font-bold uppercase tracking-[0.35em]"
             style={{ color: GOLD }}
           >
-            Barbería Premium · Cuautitlán Izcalli
+            Barbería{business.direccion ? ` · ${business.direccion}` : ""}
           </p>
-          <h1 className="mt-4 font-display text-7xl font-semibold leading-[0.95] tracking-wide sm:text-8xl lg:text-9xl">
-            FIESCO
-          </h1>
-          <p className="mt-2 text-base uppercase tracking-[0.65em] text-neutral-200">
-            Studio
-          </p>
+          {business.logo_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={business.logo_url}
+              alt={business.nombre}
+              className="mt-5 max-h-36 w-auto max-w-full object-contain object-left sm:max-h-44"
+            />
+          ) : (
+            <h1 className="mt-4 max-w-4xl break-words font-display text-6xl font-semibold leading-[0.98] tracking-wide sm:text-8xl lg:text-9xl">
+              {business.nombre}
+            </h1>
+          )}
           <p className="mt-6 max-w-xl text-base leading-relaxed text-neutral-200 sm:text-lg">
-            Cortes · Barba · Experiencia. Atención enfocada en calidad y detalle,
-            con cita en línea en menos de un minuto.
+            {business.frase ??
+              "Cortes, barba y experiencia. Atención enfocada en calidad y detalle, con cita en línea en menos de un minuto."}
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <a
@@ -363,7 +467,7 @@ export default function FiescoPublic() {
             </a>
             {business.whatsapp ? (
               <a
-                href={waLink(business.whatsapp, "Hola Fiesco Studio, quiero información para una cita.")}
+                href={waLink(business.whatsapp, `Hola ${business.nombre}, quiero información para una cita.`)}
                 target="_blank"
                 rel="noreferrer"
                 className={`inline-flex min-h-[52px] items-center gap-2 rounded-full border border-white/50 px-8 py-3.5 text-sm font-semibold text-white backdrop-blur transition hover:border-white hover:bg-white/10 ${focusCls}`}
@@ -403,9 +507,14 @@ export default function FiescoPublic() {
                   rel="noreferrer"
                   className={`underline decoration-neutral-500 underline-offset-4 transition hover:text-white ${focusCls}`}
                 >
-                  {business.instagram.includes("fiesco_studio")
-                    ? "@fiesco_studio"
-                    : "Instagram"}
+                  {(() => {
+                    try {
+                      const handle = new URL(business.instagram).pathname.replace(/\//g, "");
+                      return handle ? `@${handle}` : "Instagram";
+                    } catch {
+                      return "Instagram";
+                    }
+                  })()}
                 </a>
               </li>
             )}
@@ -452,7 +561,7 @@ export default function FiescoPublic() {
       {/* Servicios */}
       <section id="servicios" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <SectionHeading eyebrow="Menú del studio" title="Servicios" />
+          <SectionHeading eyebrow="Menú de servicios" title="Servicios" />
           <p className="max-w-sm text-sm leading-relaxed text-neutral-500">
             Toca un servicio para elegirlo y bajar directo a agendar. Precio y
             duración claros, sin sorpresas.
@@ -548,7 +657,7 @@ export default function FiescoPublic() {
                 las {confirmed.time}
               </p>
               <p className="mt-3 text-sm text-neutral-500">
-                Falta que el studio te la confirme por WhatsApp.
+                Falta que la barbería te la confirme por WhatsApp.
               </p>
               {business.whatsapp && (
                 <a
@@ -596,7 +705,7 @@ export default function FiescoPublic() {
 
                 {/* Paso 2 */}
                 <div className="mt-9">
-                  <StepHeading n={2} title="Barbero" hint="O deja que el studio te asigne al primero disponible." />
+                  <StepHeading n={2} title="Barbero" hint="O deja que la barbería te asigne al primero disponible." />
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   <button
@@ -615,7 +724,7 @@ export default function FiescoPublic() {
                       }`}
                       aria-hidden
                     >
-                      F
+                      {business.nombre.charAt(0).toUpperCase()}
                     </span>
                     <span>
                       <span className="block font-semibold">Sin preferencia</span>
@@ -840,7 +949,7 @@ export default function FiescoPublic() {
                     </dd>
                   </div>
                   <div className="flex items-end justify-between gap-4">
-                    <dt className="text-neutral-400">Total en el studio</dt>
+                    <dt className="text-neutral-400">Total en la barbería</dt>
                     <dd className="font-display text-3xl font-semibold">
                       {service ? formatPrice(service.precio) : "—"}
                     </dd>
@@ -869,7 +978,7 @@ export default function FiescoPublic() {
                 </button>
                 <p className="mt-3 text-center text-xs leading-relaxed text-neutral-400">
                   {time
-                    ? "Al apartar, el studio te confirma por WhatsApp."
+                    ? "Al apartar, la barbería te confirma por WhatsApp."
                     : "Elige una hora para poder apartar."}
                 </p>
               </aside>
@@ -883,7 +992,7 @@ export default function FiescoPublic() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <SectionHeading eyebrow="Manos expertas" title="El equipo" />
           <p className="max-w-sm text-sm leading-relaxed text-neutral-500">
-            Toca a tu barbero para agendar directo con él, o deja que el studio
+            Toca a tu barbero para agendar directo con él, o deja que la barbería
             te asigne al primero disponible.
           </p>
         </div>
@@ -904,7 +1013,7 @@ export default function FiescoPublic() {
               }`}
               aria-hidden
             >
-              F
+              {business.nombre.charAt(0).toUpperCase()}
             </span>
             <span className="mt-4 block font-display text-2xl font-semibold">
               Sin preferencia
@@ -1002,7 +1111,7 @@ export default function FiescoPublic() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={g.foto_url}
-                      alt={`Resultado ${g.categoria} en Fiesco Studio`}
+                      alt={`Resultado ${g.categoria} en ${business.nombre}`}
                       loading="lazy"
                       className="aspect-[4/5] w-full object-cover transition duration-500 group-hover:scale-105 sm:aspect-square"
                     />
@@ -1076,7 +1185,7 @@ export default function FiescoPublic() {
                     <a
                       href={waLink(
                         business.whatsapp,
-                        `Hola Fiesco Studio, quiero apartar: ${p.nombre} (${formatPrice(p.precio)}). ¿Sigue disponible?`,
+                        `Hola ${business.nombre}, quiero apartar: ${p.nombre} (${formatPrice(p.precio)}). ¿Sigue disponible?`,
                       )}
                       target="_blank"
                       rel="noreferrer"
@@ -1087,7 +1196,7 @@ export default function FiescoPublic() {
                     </a>
                   ) : (
                     <p className="mt-4 flex min-h-[48px] items-center text-sm font-medium text-neutral-400">
-                      {p.disponible ? "Disponible en el studio" : "Agotado por ahora"}
+                      {p.disponible ? "Disponible en la barbería" : "Agotado por ahora"}
                     </p>
                   )}
                 </div>
@@ -1207,12 +1316,19 @@ export default function FiescoPublic() {
       <footer className="border-t border-white/10 bg-neutral-950 px-5 pb-28 pt-10 text-white sm:pb-10">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="font-display text-3xl font-semibold tracking-wide">FIESCO</p>
-            <p className="mt-1 text-[0.62rem] uppercase tracking-[0.45em] text-neutral-400">
-              Studio · Cuautitlán Izcalli
-            </p>
+            {business.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={business.logo_url} alt={business.nombre} className="max-h-16 w-auto max-w-[220px] object-contain object-left" />
+            ) : (
+              <p className="font-display text-3xl font-semibold tracking-wide">{business.nombre}</p>
+            )}
+            {business.direccion && (
+              <p className="mt-2 text-[0.62rem] uppercase tracking-[0.35em] text-neutral-400">
+                {business.direccion}
+              </p>
+            )}
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-neutral-400">
-              Cortes, barba y experiencia. Atención enfocada en calidad y detalle.
+              {business.frase ?? "Cortes, barba y experiencia. Atención enfocada en calidad y detalle."}
             </p>
           </div>
           <nav aria-label="Secciones" className="grid grid-cols-2 gap-x-10 gap-y-1 text-sm text-neutral-300">
@@ -1224,9 +1340,15 @@ export default function FiescoPublic() {
           </nav>
         </div>
         <div className="mx-auto mt-10 flex max-w-6xl flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-neutral-500">
-          <p>© {new Date().getFullYear()} Fiesco Studio. Todos los derechos reservados.</p>
+          <p>© {new Date().getFullYear()} {business.nombre}. Todos los derechos reservados.</p>
+          <p>
+            Desarrollado por{" "}
+            <a href="/" className={`font-semibold text-neutral-300 underline-offset-4 transition hover:text-white hover:underline ${focusCls}`}>
+              AsuFran Studio AI
+            </a>
+          </p>
           <a
-            href="/fiesco-studio/admin"
+            href={`/${slug}/admin`}
             className={`inline-flex min-h-[44px] items-center underline underline-offset-4 transition hover:text-white ${focusCls}`}
           >
             Soy el negocio
@@ -1236,10 +1358,10 @@ export default function FiescoPublic() {
 
       {business.whatsapp && (
         <a
-          href={waLink(business.whatsapp, "Hola Fiesco Studio, quiero información para una cita.")}
+          href={waLink(business.whatsapp, `Hola ${business.nombre}, quiero información para una cita.`)}
           target="_blank"
           rel="noreferrer"
-          aria-label="WhatsApp de Fiesco Studio"
+          aria-label={`WhatsApp de ${business.nombre}`}
           className={`fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#1FA855] text-white shadow-xl transition hover:-translate-y-0.5 hover:bg-[#178a45] ${focusCls}`}
         >
           <IconWhatsApp />

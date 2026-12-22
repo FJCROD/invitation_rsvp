@@ -1,5 +1,5 @@
 import type { PublicData } from "./types";
-import { FIESCO_SLUG, FIESCO_TZ } from "./types";
+import { DEFAULT_ACCENT, DEFAULT_TZ, SEED_SLUG } from "./types";
 
 /**
  * Datos de arranque (los mismos que siembra supabase/fiesco-studio.sql).
@@ -37,7 +37,10 @@ export const seedPublicData: Omit<PublicData, "fromDatabase" | "configWarning"> 
   business: {
     id: BIZ,
     nombre: "Fiesco Studio",
-    slug: FIESCO_SLUG,
+    slug: SEED_SLUG,
+    frase: "Cortes · Barba · Experiencia. Atención enfocada en calidad y detalle, con cita en línea en menos de un minuto.",
+    logo_url: null,
+    color_acento: DEFAULT_ACCENT,
     whatsapp: null,
     direccion: "Cuautitlán Izcalli, Estado de México",
     url_mapa: null,
@@ -45,10 +48,14 @@ export const seedPublicData: Omit<PublicData, "fromDatabase" | "configWarning"> 
     instagram: "https://www.instagram.com/fiesco_studio/",
     facebook: null,
     tiktok: null,
-    zona_horaria: FIESCO_TZ,
+    zona_horaria: DEFAULT_TZ,
     anticipacion_minima_horas: 1,
     dias_maximos_apartar: 14,
     activo: true,
+    estado_servicio: "activo",
+    fecha_proximo_pago: null,
+    ultimo_pago_en: null,
+    suspendido_desde: null,
   },
   services: [
     { id: SVC(1), business_id: BIZ, nombre: "Corte", descripcion: "Corte a tijera y máquina, lavado y peinado.", precio: 250, duracion_minutos: 45, activo: true, orden: 1 },

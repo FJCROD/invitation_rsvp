@@ -1,8 +1,21 @@
 -- =====================================================================
--- Fiesco Studio — página de barbería con citas (multi-negocio)
+-- Barberías AsuFran — página con citas multi-barbería (URL /<slug>)
+-- Fiesco Studio es el primer negocio (slug fiesco-studio); cada barbería
+-- nueva es una fila más en businesses, sin código nuevo.
 -- Correr en Supabase → SQL Editor. Es re-ejecutable: no borra datos ni
 -- sobrescribe ediciones hechas desde el panel (el seed usa ON CONFLICT
 -- DO NOTHING). No toca las tablas de AsuFran (boda/curso).
+--
+-- Estado del servicio/renta (businesses.estado_servicio):
+--   activo     -> página y panel normales.
+--   gracia     -> opera normal; el panel avisa que el pago está por vencer.
+--   suspendido -> página pública neutra sin citas, panel solo lectura con
+--                 exportación CSV; NADA se borra, reactivar restaura todo.
+--   cancelado  -> servicio terminado: página y panel 404.
+-- businesses.activo=false es apagado total (404) y manda sobre el estado.
+-- Negocios existentes migran con estado_servicio='activo' por defecto.
+-- El control es manual desde SQL Editor (ver docs/fiesco-studio.md);
+-- motivo_suspension es interno y nunca se expone al frontend.
 -- =====================================================================
 
 create extension if not exists pgcrypto;
@@ -15,6 +28,9 @@ create table if not exists public.businesses (
   id uuid primary key default gen_random_uuid(),
   nombre text not null,
   slug text not null unique,
+  frase text,
+  logo_url text,
+  color_acento text,
   whatsapp text,
   direccion text,
   url_mapa text,
@@ -26,8 +42,42 @@ create table if not exists public.businesses (
   anticipacion_minima_horas numeric not null default 1,
   dias_maximos_apartar int not null default 14,
   activo boolean not null default true,
+  estado_servicio text not null default 'activo'
+    check (estado_servicio in ('activo', 'gracia', 'suspendido', 'cancelado')),
+  fecha_proximo_pago date,
+  ultimo_pago_en timestamptz,
+  suspendido_desde timestamptz,
+  motivo_suspension text, -- interno de AsuFran, nunca público
   created_at timestamptz not null default now()
 );
+
+-- Reconfiguración por barbería y estado de pago (bases ya creadas)
+alter table public.businesses add column if not exists frase text;
+alter table public.businesses add column if not exists logo_url text;
+alter table public.businesses add column if not exists color_acento text;
+alter table public.businesses add column if not exists estado_servicio text
+  not null default 'activo';
+alter table public.businesses add column if not exists fecha_proximo_pago date;
+alter table public.businesses add column if not exists ultimo_pago_en timestamptz;
+alter table public.businesses add column if not exists suspendido_desde timestamptz;
+alter table public.businesses add column if not exists motivo_suspension text;
+-- Migración segura si la columna ya existía sin default/constraint:
+update public.businesses set estado_servicio = 'activo'
+  where estado_servicio is null
+     or estado_servicio not in ('activo', 'gracia', 'suspendido', 'cancelado');
+alter table public.businesses
+  alter column estado_servicio set default 'activo',
+  alter column estado_servicio set not null;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'businesses_estado_servicio_check'
+  ) then
+    alter table public.businesses
+      add constraint businesses_estado_servicio_check
+      check (estado_servicio in ('activo', 'gracia', 'suspendido', 'cancelado'));
+  end if;
+end $$;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
@@ -264,6 +314,22 @@ as $$
   );
 $$;
 
+-- ¿El negocio puede operar (agendar y escribir)? Gracia sí; suspendido
+-- es solo lectura y cancelado/apagado no opera. Lo usan RLS y Storage.
+create or replace function public.business_is_operable(p_business_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.businesses
+    where id = p_business_id and activo
+      and estado_servicio in ('activo', 'gracia')
+  );
+$$;
+
 create or replace function public.is_business_slug_admin(p_slug text)
 returns boolean
 language sql
@@ -276,8 +342,42 @@ as $$
     from public.profiles pr
     join public.businesses b on b.id = pr.business_id
     where pr.id = auth.uid() and pr.rol = 'admin' and b.slug = p_slug
+      and b.activo and b.estado_servicio in ('activo', 'gracia')
   );
 $$;
+
+-- El negocio NO puede cambiar su estado de pago ni reactivarse solo:
+-- un usuario autenticado solo edita configuración; estado_servicio,
+-- activo, slug y fechas/motivo de pago solo se cambian desde el SQL
+-- Editor / service_role (control manual de AsuFran).
+create or replace function public.protect_business_service_fields()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(auth.role(), '') = 'authenticated' and (
+    new.id is distinct from old.id
+    or new.slug is distinct from old.slug
+    or new.activo is distinct from old.activo
+    or new.estado_servicio is distinct from old.estado_servicio
+    or new.fecha_proximo_pago is distinct from old.fecha_proximo_pago
+    or new.ultimo_pago_en is distinct from old.ultimo_pago_en
+    or new.suspendido_desde is distinct from old.suspendido_desde
+    or new.motivo_suspension is distinct from old.motivo_suspension
+    or new.created_at is distinct from old.created_at
+  ) then
+    raise exception 'El estado del servicio solo lo modifica AsuFran.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_businesses_protect_service on public.businesses;
+create trigger trg_businesses_protect_service
+  before update on public.businesses
+  for each row execute function public.protect_business_service_fields();
 
 -- ---------------------------------------------------------------------
 -- Row Level Security
@@ -295,16 +395,37 @@ alter table public.promotions enable row level security;
 alter table public.gallery_items enable row level security;
 alter table public.products enable row level security;
 
--- Negocio: público lee negocios activos; el admin edita el suyo.
+-- Negocio: público lee marca de negocios no cancelados (suspendido solo
+-- marca para pantalla neutra); el miembro lee el suyo siempre (panel
+-- solo lectura/exportación). El admin edita configuración solo si el
+-- servicio está operable (activo/gracia), nunca en suspensión.
 drop policy if exists businesses_public_read on public.businesses;
 create policy businesses_public_read on public.businesses
   for select to anon, authenticated
-  using (activo or public.is_business_member(id));
+  using ((activo and estado_servicio <> 'cancelado')
+         or public.is_business_member(id));
 drop policy if exists businesses_admin_update on public.businesses;
 create policy businesses_admin_update on public.businesses
   for update to authenticated
-  using (public.is_business_admin(id))
-  with check (public.is_business_admin(id));
+  using (public.is_business_admin(id) and public.business_is_operable(id))
+  with check (public.is_business_admin(id) and public.business_is_operable(id));
+
+-- Privilegios por columna: anon/authenticated JAMÁS leen motivo_suspension
+-- ni fechas de pago directo de la tabla, y el admin solo puede actualizar
+-- columnas de configuración (no estado_servicio/activo/slug/pagos).
+-- Las fechas de pago las ve el propio negocio vía RPC
+-- get_business_service_status. SQL Editor/service_role no se afectan.
+revoke all on public.businesses from anon, authenticated;
+grant select (
+  id, nombre, slug, frase, logo_url, color_acento, whatsapp, direccion,
+  url_mapa, url_resenas_google, instagram, facebook, tiktok, zona_horaria,
+  anticipacion_minima_horas, dias_maximos_apartar, activo, estado_servicio
+) on public.businesses to anon, authenticated;
+grant update (
+  nombre, frase, logo_url, color_acento, whatsapp, direccion, url_mapa,
+  url_resenas_google, instagram, facebook, tiktok, zona_horaria,
+  anticipacion_minima_horas, dias_maximos_apartar
+) on public.businesses to authenticated;
 
 -- Perfiles: cada quien ve el suyo; el admin administra los de su negocio.
 -- El primer admin se inserta desde el SQL Editor (ver docs/fiesco-studio.md).
@@ -313,13 +434,28 @@ create policy profiles_read on public.profiles
   for select to authenticated
   using (id = auth.uid() or public.is_business_admin(business_id));
 drop policy if exists profiles_admin_write on public.profiles;
-create policy profiles_admin_write on public.profiles
-  for all to authenticated
-  using (public.is_business_admin(business_id))
-  with check (public.is_business_admin(business_id));
+drop policy if exists profiles_admin_insert on public.profiles;
+create policy profiles_admin_insert on public.profiles
+  for insert to authenticated
+  with check (public.is_business_admin(business_id)
+              and public.business_is_operable(business_id));
+drop policy if exists profiles_admin_update on public.profiles;
+create policy profiles_admin_update on public.profiles
+  for update to authenticated
+  using (public.is_business_admin(business_id)
+         and public.business_is_operable(business_id))
+  with check (public.is_business_admin(business_id)
+              and public.business_is_operable(business_id));
+drop policy if exists profiles_admin_delete on public.profiles;
+create policy profiles_admin_delete on public.profiles
+  for delete to authenticated
+  using (public.is_business_admin(business_id)
+         and public.business_is_operable(business_id));
 
--- Tablas de configuración/contenido: lectura pública si el negocio está
--- activo; escritura solo admin de ese negocio.
+-- Tablas de configuración/contenido: lectura pública solo si el negocio
+-- puede agendar (activo/gracia); en suspensión el público no ve servicios
+-- ni contenido. El miembro siempre lee lo suyo (solo lectura/exportar).
+-- Escritura solo admin de ese negocio y solo si está operable.
 do $$
 declare
   t text;
@@ -332,33 +468,114 @@ begin
     execute format('drop policy if exists %I_public_read on public.%I', t, t);
     execute format(
       'create policy %I_public_read on public.%I for select to anon, authenticated '
-      'using (exists (select 1 from public.businesses b where b.id = business_id and b.activo) '
+      'using (exists (select 1 from public.businesses b where b.id = business_id '
+      'and b.activo and b.estado_servicio in (''activo'', ''gracia'')) '
       'or public.is_business_member(business_id))',
       t, t
     );
     execute format('drop policy if exists %I_admin_write on public.%I', t, t);
+    execute format('drop policy if exists %I_admin_insert on public.%I', t, t);
     execute format(
-      'create policy %I_admin_write on public.%I for all to authenticated '
-      'using (public.is_business_admin(business_id)) '
-      'with check (public.is_business_admin(business_id))',
+      'create policy %I_admin_insert on public.%I for insert to authenticated '
+      'with check (public.is_business_admin(business_id) '
+      'and public.business_is_operable(business_id))',
+      t, t
+    );
+    execute format('drop policy if exists %I_admin_update on public.%I', t, t);
+    execute format(
+      'create policy %I_admin_update on public.%I for update to authenticated '
+      'using (public.is_business_admin(business_id) '
+      'and public.business_is_operable(business_id)) '
+      'with check (public.is_business_admin(business_id) '
+      'and public.business_is_operable(business_id))',
+      t, t
+    );
+    execute format('drop policy if exists %I_admin_delete on public.%I', t, t);
+    execute format(
+      'create policy %I_admin_delete on public.%I for delete to authenticated '
+      'using (public.is_business_admin(business_id) '
+      'and public.business_is_operable(business_id))',
       t, t
     );
   end loop;
 end $$;
 
--- Citas y bloqueos: NUNCA públicos (traen teléfonos). Solo miembros del
--- negocio. El público crea citas únicamente por la RPC create_appointment.
+-- Citas y bloqueos: NUNCA públicos (traen teléfonos). El miembro siempre
+-- puede LEER lo suyo (suspendido/cancelado: ver y exportar su lista);
+-- crear/editar/borrar solo si el servicio está operable (activo/gracia).
+-- El público crea citas únicamente por la RPC create_appointment.
 drop policy if exists appointments_member_all on public.appointments;
-create policy appointments_member_all on public.appointments
-  for all to authenticated
-  using (public.is_business_member(business_id))
-  with check (public.is_business_member(business_id));
+drop policy if exists appointments_member_read on public.appointments;
+create policy appointments_member_read on public.appointments
+  for select to authenticated
+  using (public.is_business_member(business_id));
+drop policy if exists appointments_member_insert on public.appointments;
+create policy appointments_member_insert on public.appointments
+  for insert to authenticated
+  with check (public.is_business_member(business_id)
+              and public.business_is_operable(business_id));
+drop policy if exists appointments_member_update on public.appointments;
+create policy appointments_member_update on public.appointments
+  for update to authenticated
+  using (public.is_business_member(business_id)
+         and public.business_is_operable(business_id))
+  with check (public.is_business_member(business_id)
+              and public.business_is_operable(business_id));
+drop policy if exists appointments_member_delete on public.appointments;
+create policy appointments_member_delete on public.appointments
+  for delete to authenticated
+  using (public.is_business_member(business_id)
+         and public.business_is_operable(business_id));
 
 drop policy if exists blocks_member_all on public.appointment_blocks;
-create policy blocks_member_all on public.appointment_blocks
-  for all to authenticated
-  using (public.is_business_member(business_id))
-  with check (public.is_business_member(business_id));
+drop policy if exists blocks_member_read on public.appointment_blocks;
+create policy blocks_member_read on public.appointment_blocks
+  for select to authenticated
+  using (public.is_business_member(business_id));
+drop policy if exists blocks_member_insert on public.appointment_blocks;
+create policy blocks_member_insert on public.appointment_blocks
+  for insert to authenticated
+  with check (public.is_business_member(business_id)
+              and public.business_is_operable(business_id));
+drop policy if exists blocks_member_update on public.appointment_blocks;
+create policy blocks_member_update on public.appointment_blocks
+  for update to authenticated
+  using (public.is_business_member(business_id)
+         and public.business_is_operable(business_id))
+  with check (public.is_business_member(business_id)
+              and public.business_is_operable(business_id));
+drop policy if exists blocks_member_delete on public.appointment_blocks;
+create policy blocks_member_delete on public.appointment_blocks
+  for delete to authenticated
+  using (public.is_business_member(business_id)
+         and public.business_is_operable(business_id));
+
+-- ---------------------------------------------------------------------
+-- RPC del panel: estado de pago del PROPIO negocio (sin motivo interno).
+-- Solo miembros de ese negocio; anon y otros negocios no ven nada.
+-- ---------------------------------------------------------------------
+create or replace function public.get_business_service_status(p_business_slug text)
+returns table (
+  estado_servicio text,
+  fecha_proximo_pago date,
+  ultimo_pago_en timestamptz,
+  suspendido_desde timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select b.estado_servicio, b.fecha_proximo_pago,
+         b.ultimo_pago_en, b.suspendido_desde
+  from public.businesses b
+  join public.profiles pr on pr.business_id = b.id and pr.id = auth.uid()
+  where b.slug = p_business_slug;
+$$;
+
+revoke all on function public.get_business_service_status(text) from public;
+revoke all on function public.get_business_service_status(text) from anon;
+grant execute on function public.get_business_service_status(text) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- RPC pública: rangos ocupados sin datos personales
@@ -378,6 +595,7 @@ as $$
   from public.appointments a
   join public.businesses b on b.id = a.business_id
   where b.slug = p_business_slug and b.activo
+    and b.estado_servicio in ('activo', 'gracia')
     and a.estado in ('pendiente', 'confirmada')
     and a.inicio < (p_to + 1)::timestamp at time zone b.zona_horaria
     and a.fin > p_from::timestamp at time zone b.zona_horaria
@@ -386,6 +604,7 @@ as $$
   from public.appointment_blocks bl
   join public.businesses b on b.id = bl.business_id
   where b.slug = p_business_slug and b.activo
+    and b.estado_servicio in ('activo', 'gracia')
     and bl.inicio < (p_to + 1)::timestamp at time zone b.zona_horaria
     and bl.fin > p_from::timestamp at time zone b.zona_horaria;
 $$;
@@ -425,6 +644,10 @@ begin
   where slug = p_business_slug and activo;
   if not found then
     raise exception 'Negocio no disponible.';
+  end if;
+  if v_business.estado_servicio not in ('activo', 'gracia') then
+    -- Mensaje neutro: nunca mencionar pago/deuda/renta al cliente.
+    raise exception 'Esta página está temporalmente no disponible. Contacta directamente al negocio.';
   end if;
 
   select * into v_service from public.services
@@ -574,13 +797,24 @@ create policy gallery_admin_write on storage.objects
 -- re-correr este SQL no los sobrescribe)
 -- ---------------------------------------------------------------------
 insert into public.businesses (
-  id, nombre, slug, whatsapp, direccion, instagram, zona_horaria,
-  anticipacion_minima_horas, dias_maximos_apartar, activo
+  id, nombre, slug, frase, logo_url, color_acento, whatsapp, direccion,
+  instagram, zona_horaria, anticipacion_minima_horas, dias_maximos_apartar, activo,
+  estado_servicio
 ) values (
   '10000000-0000-4000-8000-000000000001', 'Fiesco Studio', 'fiesco-studio',
+  'Cortes · Barba · Experiencia. Atención enfocada en calidad y detalle, con cita en línea en menos de un minuto.',
+  null, '#C6A15B',
   null, 'Cuautitlán Izcalli, Estado de México',
-  'https://www.instagram.com/fiesco_studio/', 'America/Mexico_City', 1, 14, true
+  'https://www.instagram.com/fiesco_studio/', 'America/Mexico_City', 1, 14, true,
+  'activo'
 ) on conflict (id) do nothing;
+
+-- Si Fiesco ya existía antes de las columnas de marca, rellena solo vacíos
+-- (no sobrescribe lo que se haya editado desde el panel).
+update public.businesses set
+  frase = coalesce(frase, 'Cortes · Barba · Experiencia. Atención enfocada en calidad y detalle, con cita en línea en menos de un minuto.'),
+  color_acento = coalesce(color_acento, '#C6A15B')
+where slug = 'fiesco-studio';
 
 insert into public.services (id, business_id, nombre, descripcion, precio, duracion_minutos, orden) values
   ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Corte', 'Corte a tijera y máquina, lavado y peinado.', 250, 45, 1),

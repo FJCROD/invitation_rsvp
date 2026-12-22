@@ -1,7 +1,14 @@
+/** Estado del servicio/renta. `activo=false` es apagado total (404) y
+ *  manda sobre este estado; ver docs/fiesco-studio.md. */
+export type ServiceStatus = "activo" | "gracia" | "suspendido" | "cancelado";
+
 export type Business = {
   id: string;
   nombre: string;
   slug: string;
+  frase: string | null;
+  logo_url: string | null;
+  color_acento: string | null;
   whatsapp: string | null;
   direccion: string | null;
   url_mapa: string | null;
@@ -13,6 +20,13 @@ export type Business = {
   anticipacion_minima_horas: number;
   dias_maximos_apartar: number;
   activo: boolean;
+  estado_servicio: ServiceStatus;
+  /** Solo panel del propio negocio (RPC); en vista pública va null. */
+  fecha_proximo_pago: string | null;
+  ultimo_pago_en: string | null;
+  suspendido_desde: string | null;
+  // motivo_suspension es interno de AsuFran: nunca se selecciona ni se
+  // expone en el frontend.
 };
 
 export type Service = {
@@ -152,5 +166,41 @@ export type PublicData = {
   configWarning: string | null;
 };
 
-export const FIESCO_SLUG = "fiesco-studio";
-export const FIESCO_TZ = "America/Mexico_City";
+/** Slug semilla: único negocio con respaldo local sin Supabase. */
+export const SEED_SLUG = "fiesco-studio";
+export const DEFAULT_TZ = "America/Mexico_City";
+export const DEFAULT_ACCENT = "#C6A15B";
+
+/** Rutas del sitio que nunca son una barbería (las estáticas ganan en Next,
+ *  pero esto protege también la carga de datos y el alta de negocios). */
+export const RESERVED_SLUGS = new Set([
+  "admin", "api", "boda_aminepedro", "curso", "favicon.ico", "login",
+  "panel", "robots.txt", "sitemap.xml", "_next", "barberia", "barberias",
+  "negocio", "negocios", "cuenta", "registro", "soporte", "ayuda",
+]);
+
+export function isValidBusinessSlug(slug: string): boolean {
+  return (
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) &&
+    slug.length <= 63 &&
+    !RESERVED_SLUGS.has(slug.toLowerCase())
+  );
+}
+
+/** Color de acento seguro: solo hex corto/largo; si no, dorado por defecto. */
+export function accentColor(value: string | null | undefined): string {
+  return value && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value.trim())
+    ? value.trim()
+    : DEFAULT_ACCENT;
+}
+
+export type BusinessMeta = Pick<
+  Business,
+  | "id" | "nombre" | "slug" | "frase" | "logo_url" | "color_acento"
+  | "direccion" | "whatsapp" | "instagram" | "estado_servicio"
+>;
+
+/** ¿Puede operar/agendar? Gracia opera normal; suspendido es solo lectura. */
+export function isServiceOperable(status: ServiceStatus): boolean {
+  return status === "activo" || status === "gracia";
+}
