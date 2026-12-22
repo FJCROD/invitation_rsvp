@@ -17,15 +17,26 @@ const body = Plus_Jakarta_Sans({
   display: "swap",
 });
 
+// src/app/layout.tsx
+const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  : "https://invitation-rsvp-eta.vercel.app";
+
 export const metadata: Metadata = {
-  title: "Nuestra Boda · 09 · 01 · 2027",
-  description: "Estás invitado a celebrar con nosotros. 9 de enero de 2027.",
-  robots: { index: false, follow: false },
+  metadataBase: new URL(siteUrl),
+  title: "AsuFran Studio AI",
+  description: "Invitaciones digitales, páginas web y automatización con IA.",
   openGraph: {
-    title: "Nuestra Boda · 09 · 01 · 2027",
-    description: "Estás invitado a celebrar con nosotros.",
+    title: "AsuFran Studio AI",
+    description: "Invitaciones digitales, páginas web y automatización con IA.",
     type: "website",
     locale: "es_MX",
+    siteName: "AsuFran Studio AI",
+  },
+  twitter: {
+    card: "summary",
+    title: "AsuFran Studio AI",
+    description: "Invitaciones digitales, páginas web y automatización con IA.",
   },
 };
 

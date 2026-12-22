@@ -7,14 +7,42 @@ import { loadBusinessMeta } from "@/lib/fiesco/data";
 // Supabase Auth y perfil en ESE negocio (validado en el componente y RLS).
 export const dynamic = "force-dynamic";
 
+// src/app/[slug]/admin/page.tsx
+
+
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const business = await loadBusinessMeta(slug);
+
+  const title = business
+    ? `Panel del negocio · ${business.nombre}`
+    : "Panel del negocio";
+
+  const description = business
+    ? `Administra citas, servicios, barberos y horarios de ${business.nombre}.`
+    : "Administra tu negocio en AsuFran Studio AI.";
+
   return {
-    title: business ? `Panel del negocio · ${business.nombre}` : "Panel del negocio",
+    title,
+    description,
     robots: { index: false, follow: false },
+    openGraph: {
+      title,
+      description,
+      type: "website",
+      locale: "es_MX",
+      siteName: "AsuFran Studio AI",
+      url: `/${slug}/admin`,
+      ...(business?.logo_url ? { images: [{ url: business.logo_url }] } : {}),
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+      ...(business?.logo_url ? { images: [business.logo_url] } : {}),
+    },
   };
 }
 

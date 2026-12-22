@@ -15,19 +15,48 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const business = await loadBusinessMeta(slug);
+
   if (!business) {
-    return { title: "Barbería no encontrada", robots: { index: false, follow: false } };
-  }
-  if (business.estado_servicio === "suspendido") {
     return {
-      title: `${business.nombre} · Temporalmente no disponible`,
-      description: "Esta página está temporalmente no disponible.",
+      title: "Barbería no encontrada",
+      description: "Esta barbería no existe en AsuFran Studio AI.",
       robots: { index: false, follow: false },
+      openGraph: {
+        title: "Barbería no encontrada",
+        description: "Esta barbería no existe en AsuFran Studio AI.",
+        type: "website",
+        locale: "es_MX",
+        siteName: "AsuFran Studio AI",
+      },
+      twitter: { card: "summary", title: "Barbería no encontrada" },
     };
   }
+
+  if (business.estado_servicio === "suspendido") {
+    const title = `${business.nombre} · Temporalmente no disponible`;
+    const description = "Esta página está temporalmente no disponible.";
+
+    return {
+      title,
+      description,
+      robots: { index: false, follow: false },
+      openGraph: {
+        title,
+        description,
+        type: "website",
+        locale: "es_MX",
+        siteName: "AsuFran Studio AI",
+        url: `/${slug}`,
+        ...(business.logo_url ? { images: [{ url: business.logo_url }] } : {}),
+      },
+      twitter: { card: "summary", title, description },
+    };
+  }
+
   const description =
     business.frase ??
     `Agenda tu cita en línea en ${business.nombre}${business.direccion ? `, ${business.direccion}` : ""}.`;
+
   return {
     title: `${business.nombre} · Barbería y citas en línea`,
     description,
@@ -37,7 +66,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description,
       type: "website",
       locale: "es_MX",
+      siteName: "AsuFran Studio AI",
+      url: `/${slug}`,
       ...(business.logo_url ? { images: [{ url: business.logo_url }] } : {}),
+    },
+    twitter: {
+      card: "summary",
+      title: business.nombre,
+      description,
+      ...(business.logo_url ? { images: [business.logo_url] } : {}),
     },
   };
 }
