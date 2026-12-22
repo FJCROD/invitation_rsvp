@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
-  AlertTriangle, ArrowLeft, Ban, BellRing, CalendarDays, CheckCircle2,
-  Clock3, CreditCard, Download, Eye, EyeOff, LayoutDashboard, Loader2,
-  Lock, LogOut, Mail, MessageCircle, Scissors, ShieldCheck, Store, Users,
+  AlertTriangle, ArrowLeft, Ban, BellRing, CalendarDays, CalendarOff,
+  CheckCircle2, Clock3, CreditCard, Download, Eye, EyeOff, LayoutDashboard,
+  Loader2, Lock, LogOut, Mail, MessageCircle, Pencil, Plus, Save, Scissors,
+  ShieldCheck, Store, Trash2, UserRound, Users, X,
 } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import { addDays, dateInTz, zonedToUtc } from "@/lib/fiesco/availability";
@@ -23,6 +24,7 @@ import type {
   AppointmentBlock,
   Barber,
   BarberSchedule,
+  BarberTimeOff,
   Business,
   BusinessHour,
   GalleryItem,
@@ -164,6 +166,7 @@ export default function FiescoAdmin({
   const [schedules, setSchedules] = useState<BarberSchedule[]>([]);
   const [hours, setHours] = useState<BusinessHour[]>([]);
   const [closures, setClosures] = useState<SpecialClosure[]>([]);
+  const [timeOff, setTimeOff] = useState<BarberTimeOff[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -237,7 +240,7 @@ export default function FiescoAdmin({
     const from = new Date();
     from.setHours(0, 0, 0, 0);
     const to = new Date(from.getTime() + 21 * 24 * 3600_000);
-    const [appt, blk, svc, bar, sch, hrs, clo, pro, gal, prod] = await Promise.all([
+    const [appt, blk, svc, bar, sch, hrs, clo, off, pro, gal, prod] = await Promise.all([
       supabase.from("appointments").select("*").eq("business_id", bizId)
         .gte("inicio", from.toISOString()).lt("inicio", to.toISOString())
         .order("inicio"),
@@ -248,6 +251,7 @@ export default function FiescoAdmin({
       supabase.from("barber_schedules").select("*").eq("business_id", bizId),
       supabase.from("business_hours").select("*").eq("business_id", bizId).order("dia_semana"),
       supabase.from("special_closures").select("*").eq("business_id", bizId).order("fecha_inicio"),
+      supabase.from("barber_time_off").select("*").eq("business_id", bizId).order("fecha_inicio"),
       supabase.from("promotions").select("*").eq("business_id", bizId).order("orden"),
       supabase.from("gallery_items").select("*").eq("business_id", bizId).order("orden"),
       supabase.from("products").select("*").eq("business_id", bizId).order("orden"),
@@ -259,6 +263,7 @@ export default function FiescoAdmin({
     setSchedules((sch.data ?? []) as BarberSchedule[]);
     setHours((hrs.data ?? []) as BusinessHour[]);
     setClosures((clo.data ?? []) as SpecialClosure[]);
+    setTimeOff((off.data ?? []) as BarberTimeOff[]);
     setPromotions((pro.data ?? []) as Promotion[]);
     setGallery((gal.data ?? []) as GalleryItem[]);
     setProducts((prod.data ?? []) as Product[]);
@@ -571,8 +576,8 @@ export default function FiescoAdmin({
 
         <nav aria-label="Secciones del panel" className="scrollbar-none -mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1">
           {tabs.map(({ key, label, short, Icon, badge }) => {
-            const active = (readOnly ? "citas" : tab) === key;
-            const disabled = readOnly && key !== "citas";
+            const active = (readOnly && tab !== "barberos" ? "citas" : tab) === key;
+            const disabled = readOnly && key !== "citas" && key !== "barberos";
             return (
               <button
                 key={key}
@@ -723,7 +728,7 @@ export default function FiescoAdmin({
       )}
 
       <div className="mt-6">
-        {(readOnly || tab === "citas") && (
+        {((readOnly && tab !== "barberos") || tab === "citas") && (
           <AppointmentsTab
             business={business}
             appointments={appointments}
@@ -833,13 +838,17 @@ export default function FiescoAdmin({
         {!readOnly && tab === "servicios" && (
           <ServicesTab business={business} services={services} run={run} supabase={supabase} />
         )}
-        {!readOnly && tab === "barberos" && (
+        {tab === "barberos" && (
           <BarbersTab
             business={business}
             barbers={barbers}
             schedules={schedules}
             hours={hours}
             closures={closures}
+            timeOff={timeOff}
+            today={today}
+            localDate={localDate}
+            readOnly={readOnly}
             run={run}
             supabase={supabase}
             setBusiness={setBusiness}
@@ -1282,25 +1291,49 @@ function ServicesTab(props: { business: Business; services: Service[]; run: RunF
   );
 }
 
+type BarberDraft = {
+  id: string | null;
+  nombre: string;
+  especialidad: string;
+  foto_url: string;
+  orden: number;
+  activo: boolean;
+  schedules: BarberSchedule[];
+};
+
+const DAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const TIME_OFF_REASONS = ["Vacaciones", "Compromiso personal", "Enfermedad", "Otro"];
+
 function BarbersTab(props: {
   business: Business;
   barbers: Barber[];
   schedules: BarberSchedule[];
   hours: BusinessHour[];
   closures: SpecialClosure[];
+  timeOff: BarberTimeOff[];
+  today: string;
+  localDate: (iso: string) => string;
+  readOnly: boolean;
   run: RunFn;
   supabase: Sb;
   setBusiness: (b: Business) => void;
 }) {
-  const { business, barbers, run, supabase } = props;
-  const [newBarber, setNewBarber] = useState({ nombre: "", especialidad: "" });
-  const [closure, setClosure] = useState({ fecha_inicio: "", fecha_fin: "", motivo: "Vacaciones" });
+  const { business, barbers, run, supabase, readOnly, today } = props;
+  const [editor, setEditor] = useState<BarberDraft | null>(null);
+  const [vacationBarberId, setVacationBarberId] = useState<string | null>(null);
+  const [vacationForm, setVacationForm] = useState({
+    fecha_inicio: today,
+    fecha_fin: today,
+    motivo: "Vacaciones",
+    motivo_otro: "",
+  });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [closure, setClosure] = useState({ fecha_inicio: "", fecha_fin: "", motivo: "Cerrado" });
   const [settings, setSettings] = useState({
     anticipacion_minima_horas: business.anticipacion_minima_horas,
     dias_maximos_apartar: business.dias_maximos_apartar,
   });
   const [hourDrafts, setHourDrafts] = useState<Record<number, BusinessHour>>({});
-  const [schedDrafts, setSchedDrafts] = useState<Record<string, BarberSchedule>>({});
 
   const hourFor = (dia: number): BusinessHour =>
     hourDrafts[dia] ??
@@ -1308,198 +1341,588 @@ function BarbersTab(props: {
       id: "", business_id: business.id, dia_semana: dia,
       abierto: dia !== 0, hora_apertura: "10:00", hora_cierre: "20:00",
     };
-  const schedFor = (barberId: string, dia: number): BarberSchedule =>
-    schedDrafts[`${barberId}-${dia}`] ??
+
+  const scheduleFor = (barberId: string, dia: number): BarberSchedule =>
     props.schedules.find((s) => s.barber_id === barberId && s.dia_semana === dia) ?? {
       id: "", business_id: business.id, barber_id: barberId, dia_semana: dia,
       trabaja: false, hora_entrada: "10:00", hora_salida: "19:00",
       comida_inicio: "14:00", comida_fin: "15:00",
     };
 
+  const timeOffFor = (barberId: string) =>
+    props.timeOff
+      .filter((v) => v.barber_id === barberId)
+      .sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio));
+
+  const nextTimeOff = (barberId: string) =>
+    timeOffFor(barberId).find((v) => v.fecha_fin >= today);
+
+  const workSummary = (barberId: string) => {
+    const working = DAYS.map((_, dia) => scheduleFor(barberId, dia)).filter((s) => s.trabaja);
+    if (working.length === 0) return "Sin días de trabajo marcados";
+    const days = working.map((s) => DAY_SHORT[s.dia_semana]).join(" · ");
+    const first = working[0];
+    const sameHours = working.every(
+      (s) => s.hora_entrada === first.hora_entrada && s.hora_salida === first.hora_salida,
+    );
+    return sameHours && first.hora_entrada && first.hora_salida
+      ? `${days} · ${first.hora_entrada.slice(0, 5)}–${first.hora_salida.slice(0, 5)}`
+      : days;
+  };
+
+  const formatRange = (inicio: string, fin: string) =>
+    inicio === fin
+      ? formatDateLong(inicio)
+      : `${formatDateLong(inicio)} al ${formatDateLong(fin)}`;
+
+  function openEditor(barber?: Barber) {
+    if (readOnly) return;
+    setNotice(null);
+    if (!barber) {
+      setEditor({
+        id: null,
+        nombre: "",
+        especialidad: "",
+        foto_url: "",
+        orden: barbers.length + 1,
+        activo: true,
+        schedules: DAYS.map((_, dia) => ({
+          id: "", business_id: business.id, barber_id: "", dia_semana: dia,
+          trabaja: dia >= 1 && dia <= 6,
+          hora_entrada: "10:00", hora_salida: "19:00",
+          comida_inicio: "14:00", comida_fin: "15:00",
+        })),
+      });
+      return;
+    }
+    setEditor({
+      id: barber.id,
+      nombre: barber.nombre,
+      especialidad: barber.especialidad ?? "",
+      foto_url: barber.foto_url ?? "",
+      orden: barber.orden,
+      activo: barber.activo,
+      schedules: DAYS.map((_, dia) => ({ ...scheduleFor(barber.id, dia) })),
+    });
+  }
+
+  function validateEditor(draft: BarberDraft): string | null {
+    if (!draft.nombre.trim()) return "Escribe el nombre del barbero.";
+    for (const s of draft.schedules) {
+      if (!s.trabaja) continue;
+      if (!s.hora_entrada || !s.hora_salida) {
+        return `Marca entrada y salida del ${DAYS[s.dia_semana].toLowerCase()}.`;
+      }
+      if (s.hora_salida <= s.hora_entrada) {
+        return `El ${DAYS[s.dia_semana].toLowerCase()} la salida debe ser después de la entrada.`;
+      }
+      if (Boolean(s.comida_inicio) !== Boolean(s.comida_fin)) {
+        return `Completa inicio y fin de comida del ${DAYS[s.dia_semana].toLowerCase()}, o deja ambos vacíos.`;
+      }
+      if (s.comida_inicio && s.comida_fin) {
+        if (s.comida_fin <= s.comida_inicio) {
+          return `La comida del ${DAYS[s.dia_semana].toLowerCase()} debe terminar después de empezar.`;
+        }
+        if (s.comida_inicio < s.hora_entrada || s.comida_fin > s.hora_salida) {
+          return `La comida del ${DAYS[s.dia_semana].toLowerCase()} debe quedar dentro de su turno.`;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function saveEditor() {
+    if (!editor || readOnly) return;
+    const problem = validateEditor(editor);
+    if (problem) {
+      setNotice(problem);
+      return;
+    }
+    setNotice(null);
+    const payload = {
+      business_id: business.id,
+      nombre: editor.nombre.trim(),
+      especialidad: editor.especialidad.trim() || null,
+      foto_url: editor.foto_url.trim() || null,
+      orden: Number.isFinite(editor.orden) ? editor.orden : barbers.length + 1,
+      activo: editor.activo,
+    };
+    const ok = await run(
+      async () => {
+        let barberId = editor.id;
+        if (barberId) {
+          const { error } = await supabase.from("barbers").update(payload).eq("id", barberId);
+          if (error) return { error };
+        } else {
+          const { data, error } = await supabase
+            .from("barbers").insert(payload).select("id").single();
+          if (error) return { error };
+          barberId = data.id as string;
+        }
+        const { error } = await supabase.from("barber_schedules").upsert(
+          editor.schedules.map((s) => ({
+            business_id: business.id,
+            barber_id: barberId,
+            dia_semana: s.dia_semana,
+            trabaja: s.trabaja,
+            hora_entrada: s.trabaja ? s.hora_entrada : null,
+            hora_salida: s.trabaja ? s.hora_salida : null,
+            comida_inicio: s.trabaja ? s.comida_inicio : null,
+            comida_fin: s.trabaja ? s.comida_fin : null,
+          })),
+          { onConflict: "barber_id,dia_semana" },
+        );
+        return { error };
+      },
+      editor.id ? `${payload.nombre} guardado con todo y horarios.` : `${payload.nombre} agregado con sus horarios.`,
+    );
+    if (ok) setEditor(null);
+  }
+
+  async function saveVacation(barber: Barber) {
+    if (readOnly) return;
+    const inicio = vacationForm.fecha_inicio;
+    const fin = vacationForm.fecha_fin || inicio;
+    const motivo = vacationForm.motivo === "Otro"
+      ? vacationForm.motivo_otro.trim()
+      : vacationForm.motivo;
+    if (!inicio || !fin || fin < inicio) {
+      setNotice("Revisa las fechas: el fin no puede ser antes del inicio.");
+      return;
+    }
+    if (!motivo) {
+      setNotice("Escribe el motivo de los días no disponibles.");
+      return;
+    }
+
+    // Avisar si ya hay citas de ese barbero en el rango. No se borran:
+    // el negocio decide si las mueve o cancela.
+    const rangeStart = zonedToUtc(inicio, "00:00", business.zona_horaria).toISOString();
+    const rangeEnd = zonedToUtc(addDays(fin, 1), "00:00", business.zona_horaria).toISOString();
+    const { data: conflicts } = await supabase
+      .from("appointments")
+      .select("id, cliente_nombre, inicio, estado")
+      .eq("business_id", business.id)
+      .eq("barber_id", barber.id)
+      .in("estado", ["pendiente", "confirmada"])
+      .gte("inicio", rangeStart)
+      .lt("inicio", rangeEnd)
+      .order("inicio");
+    const conflictList = (conflicts ?? []) as Appointment[];
+    const warning = conflictList.length
+      ? ` Ojo: ya tiene ${conflictList.length} cita${conflictList.length === 1 ? "" : "s"} en esas fechas (${conflictList
+          .slice(0, 3)
+          .map((a) => `${a.cliente_nombre} · ${formatDateLong(props.localDate(a.inicio))}`)
+          .join("; ")}${conflictList.length > 3 ? "…" : ""}). No se borraron; muévelas o cancélalas desde Citas.`
+      : "";
+
+    const ok = await run(
+      async () => supabase.from("barber_time_off").insert({
+        business_id: business.id,
+        barber_id: barber.id,
+        fecha_inicio: inicio,
+        fecha_fin: fin,
+        motivo,
+      }),
+      `Vacaciones de ${barber.nombre} guardadas. Solo afecta a este barbero.${warning}`,
+    );
+    if (ok) {
+      setNotice(warning ? warning.trim() : null);
+      setVacationForm({ fecha_inicio: today, fecha_fin: today, motivo: "Vacaciones", motivo_otro: "" });
+    }
+  }
+
+  const vacationBarber = barbers.find((b) => b.id === vacationBarberId) ?? null;
+
   return (
     <div className="space-y-6">
       <section className={sectionCls}>
-        <h2 className="text-2xl font-bold tracking-tight">Barberos</h2>
-        <p className="mt-1 text-sm leading-6 text-neutral-500">Equipo activo y turno de cada barbero. Los descansos y la comida no se ofrecen al cliente.</p>
-        <div className="mt-3 space-y-2">
-          {barbers.map((b) => (
-            <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-neutral-50/80 p-4 transition hover:border-neutral-300 hover:bg-white">
-              <div>
-                <p className="font-medium">{b.nombre} {!b.activo && <span className="text-xs text-neutral-400">(inactivo)</span>}</p>
-                <p className="text-sm text-neutral-500">{b.especialidad}</p>
-              </div>
-              <div className="flex gap-1.5">
-                <button className={btnGhost}
-                  onClick={() => {
-                    const nombre = prompt("Nombre del barbero", b.nombre);
-                    if (!nombre) return;
-                    const especialidad = prompt("Especialidad", b.especialidad ?? "") ?? "";
-                    run(async () => supabase.from("barbers")
-                      .update({ nombre, especialidad: especialidad || null }).eq("id", b.id),
-                      "Barbero actualizado.");
-                  }}>
-                  Editar
-                </button>
-                <button className={btnGhost}
-                  onClick={() => run(async () => supabase.from("barbers")
-                    .update({ activo: !b.activo }).eq("id", b.id),
-                    b.activo ? "Barbero desactivado." : "Barbero activado.")}>
-                  {b.activo ? "Desactivar" : "Activar"}
-                </button>
-              </div>
-            </div>
-          ))}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-bold tracking-tight">Barberos</h2>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-neutral-500">
+              Toca <strong className="text-neutral-800">Editar</strong> para cambiar todo de un barbero en un solo
+              lugar: nombre, especialidad, foto y horarios. Las vacaciones son solo de ese barbero.
+            </p>
+          </div>
+          <button className={btnCls} type="button" disabled={readOnly}
+            title={readOnly ? "No disponible en modo solo lectura" : "Agregar barbero"}
+            onClick={() => openEditor()}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Agregar barbero
+          </button>
         </div>
-        <form
-          className="mt-4 grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const ok = await run(
-              async () => supabase.from("barbers").insert({
-                business_id: business.id, nombre: newBarber.nombre,
-                especialidad: newBarber.especialidad || null, orden: barbers.length + 1,
-              }),
-              "Barbero agregado. Ahora marca sus días y turno abajo.",
-            );
-            if (ok) setNewBarber({ nombre: "", especialidad: "" });
-          }}
-        >
-          <div>
-            <label className={labelCls}>Nuevo barbero</label>
-            <input className={inputCls} required value={newBarber.nombre}
-              onChange={(e) => setNewBarber({ ...newBarber, nombre: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelCls}>Especialidad</label>
-            <input className={inputCls} value={newBarber.especialidad}
-              onChange={(e) => setNewBarber({ ...newBarber, especialidad: e.target.value })} />
-          </div>
-          <button className={btnCls} type="submit">Agregar</button>
-        </form>
 
-        {barbers.map((b) => (
-          <div key={`sched-${b.id}`} className="mt-6">
-            <h3 className="font-semibold">Turno de {b.nombre}</h3>
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead>
-                  <tr className="text-left text-xs uppercase text-neutral-500">
-                    <th className="px-2 py-2">Día</th><th>Trabaja</th><th>Entrada</th>
-                    <th>Salida</th><th>Comida desde</th><th>Comida hasta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {DAYS.map((dayName, dia) => {
-                    const s = schedFor(b.id, dia);
-                    const set = (patch: Partial<BarberSchedule>) =>
-                      setSchedDrafts({ ...schedDrafts, [`${b.id}-${dia}`]: { ...s, ...patch } });
-                    const time = (v: string | null) => (v ?? "").slice(0, 5);
-                    return (
-                      <tr key={dia} className="border-t border-neutral-100">
-                        <td className="px-2 py-2 font-semibold">{dayName}</td>
-                        <td className="px-2 py-1">
-                          <input type="checkbox" className="h-5 w-5 cursor-pointer accent-neutral-950"
-                            checked={s.trabaja}
-                            onChange={(e) => set({ trabaja: e.target.checked })} />
-                        </td>
-                        {(["hora_entrada", "hora_salida", "comida_inicio", "comida_fin"] as const).map((field) => (
-                          <td key={field}>
-                            <input type="time" className="min-h-11 rounded-xl border border-neutral-300 bg-white px-2.5 py-2 text-sm shadow-sm outline-none transition focus:border-neutral-950 focus:ring-2 focus:ring-[color:var(--admin-accent)] disabled:bg-neutral-100 disabled:text-neutral-400"
-                              disabled={!s.trabaja} value={time(s[field])}
-                              onChange={(e) => set({ [field]: e.target.value || null })} />
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+        {readOnly && (
+          <p className="mt-4 flex gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium leading-6 text-red-900" role="status">
+            <Lock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            Modo solo lectura por suspensión: puedes ver barberos, horarios y vacaciones,
+            pero no editar ni agregar nada hasta reactivar el servicio.
+          </p>
+        )}
+        {notice && (
+          <p className="mt-4 flex gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium leading-6 text-amber-950" role="alert">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" /> {notice}
+          </p>
+        )}
+
+        <div className="mt-5 grid gap-3 lg:grid-cols-2">
+          {barbers.map((b) => {
+            const nextOff = nextTimeOff(b.id);
+            return (
+              <article key={b.id} className={`${innerCardCls} ${b.activo ? "" : "opacity-70"}`}>
+                <div className="flex items-start gap-3">
+                  {b.foto_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={b.foto_url} alt={b.nombre}
+                      className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
+                  ) : (
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-neutral-950 font-display text-2xl font-semibold text-white" aria-hidden="true">
+                      {b.nombre.trim().charAt(0).toUpperCase() || "B"}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate text-lg font-bold">{b.nombre}</h3>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${b.activo ? "bg-emerald-100 text-emerald-900 ring-emerald-200" : "bg-neutral-200 text-neutral-700 ring-neutral-300"}`}>
+                        {b.activo ? "Activo" : "Inactivo"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-sm text-neutral-500">
+                      {b.especialidad || "Sin especialidad marcada"}
+                    </p>
+                    <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-neutral-700">
+                      <Clock3 className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden="true" />
+                      {workSummary(b.id)}
+                    </p>
+                    <p className="mt-1 flex items-center gap-1.5 text-sm text-neutral-500">
+                      <CalendarOff className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden="true" />
+                      {nextOff
+                        ? <>Próximas vacaciones: <strong className="capitalize text-neutral-800">{formatRange(nextOff.fecha_inicio, nextOff.fecha_fin)}</strong></>
+                        : "Sin vacaciones próximas"}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  <button className={btnCls} type="button" disabled={readOnly}
+                    title={readOnly ? "No disponible en modo solo lectura" : `Editar todo de ${b.nombre}`}
+                    onClick={() => openEditor(b)}>
+                    <Pencil className="h-4 w-4" aria-hidden="true" /> Editar
+                  </button>
+                  <button className={btnGhost} type="button"
+                    aria-expanded={vacationBarberId === b.id}
+                    onClick={() => {
+                      setNotice(null);
+                      setVacationBarberId(vacationBarberId === b.id ? null : b.id);
+                    }}>
+                    <CalendarOff className="h-4 w-4" aria-hidden="true" /> Vacaciones
+                  </button>
+                  <button className={btnGhost} type="button" disabled={readOnly}
+                    title={readOnly ? "No disponible en modo solo lectura" : b.activo ? `Desactivar a ${b.nombre}` : `Activar a ${b.nombre}`}
+                    onClick={() => run(async () => supabase.from("barbers")
+                      .update({ activo: !b.activo }).eq("id", b.id),
+                      b.activo ? `${b.nombre} desactivado.` : `${b.nombre} activado.`)}>
+                    {b.activo ? "Desactivar" : "Activar"}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+          {barbers.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-center text-sm text-neutral-500 lg:col-span-2">
+              Todavía no hay barberos. Agrega el primero con el botón de arriba.
+            </p>
+          )}
+        </div>
+
+        {editor && (
+          <form
+            className="mt-6 overflow-hidden rounded-3xl border-2 border-neutral-950 bg-white shadow-lg"
+            onSubmit={(e) => { e.preventDefault(); saveEditor(); }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-neutral-950 px-5 py-4 text-white">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.24em] text-neutral-400">
+                  {editor.id ? "Editar barbero" : "Nuevo barbero"}
+                </p>
+                <h3 className="mt-0.5 text-xl font-bold">
+                  {editor.nombre.trim() || "Todo en un solo lugar"}
+                </h3>
+              </div>
+              <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/30 px-4 py-2 text-sm font-semibold transition hover:border-white"
+                onClick={() => setEditor(null)}>
+                <X className="h-4 w-4" aria-hidden="true" /> Cancelar
+              </button>
             </div>
-            <button
-              className={`${btnCls} mt-3`}
-              onClick={() =>
-                run(
-                  async () =>
-                    supabase.from("barber_schedules").upsert(
-                      DAYS.map((_, dia) => {
-                        const s = schedFor(b.id, dia);
-                        return {
-                          business_id: business.id, barber_id: b.id, dia_semana: dia,
-                          trabaja: s.trabaja,
-                          hora_entrada: s.trabaja ? s.hora_entrada : null,
-                          hora_salida: s.trabaja ? s.hora_salida : null,
-                          comida_inicio: s.trabaja ? s.comida_inicio : null,
-                          comida_fin: s.trabaja ? s.comida_fin : null,
-                        };
-                      }),
-                      { onConflict: "barber_id,dia_semana" },
-                    ),
-                  `Turno de ${b.nombre} guardado.`,
-                )
-              }
+
+            <fieldset disabled={readOnly} className="p-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={labelCls} htmlFor="barber-name">Nombre</label>
+                  <input id="barber-name" className={inputCls} required value={editor.nombre}
+                    placeholder="Ej. Carlos"
+                    onChange={(e) => setEditor({ ...editor, nombre: e.target.value })} />
+                </div>
+                <div>
+                  <label className={labelCls} htmlFor="barber-specialty">Especialidad</label>
+                  <input id="barber-specialty" className={inputCls} value={editor.especialidad}
+                    placeholder="Ej. Fades y barba"
+                    onChange={(e) => setEditor({ ...editor, especialidad: e.target.value })} />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className={labelCls} htmlFor="barber-photo">Foto (enlace de imagen, opcional)</label>
+                  <div className="flex items-center gap-3">
+                    {editor.foto_url.trim() ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={editor.foto_url.trim()} alt=""
+                        className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                    ) : (
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-neutral-400">
+                        <UserRound className="h-6 w-6" aria-hidden="true" />
+                      </div>
+                    )}
+                    <input id="barber-photo" className={inputCls} type="url" value={editor.foto_url}
+                      placeholder="https://…"
+                      onChange={(e) => setEditor({ ...editor, foto_url: e.target.value })} />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls} htmlFor="barber-order">Orden en la página</label>
+                  <input id="barber-order" className={inputCls} type="number" min={0} value={editor.orden}
+                    onChange={(e) => setEditor({ ...editor, orden: Number(e.target.value) })} />
+                </div>
+                <label className="flex min-h-12 cursor-pointer items-center gap-3 self-end rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm font-semibold">
+                  <input type="checkbox" className="h-5 w-5 accent-neutral-950" checked={editor.activo}
+                    onChange={(e) => setEditor({ ...editor, activo: e.target.checked })} />
+                  Activo en la página
+                </label>
+              </div>
+
+              <h4 className="mt-7 text-lg font-bold">Horarios de este barbero</h4>
+              <p className="mt-1 text-sm leading-6 text-neutral-500">
+                Marca los días que trabaja. Su descanso y su comida no se ofrecen al cliente.
+              </p>
+              <div className="mt-3 space-y-2">
+                {editor.schedules.map((s) => {
+                  const set = (patch: Partial<BarberSchedule>) =>
+                    setEditor({
+                      ...editor,
+                      schedules: editor.schedules.map((x) =>
+                        x.dia_semana === s.dia_semana ? { ...x, ...patch } : x),
+                    });
+                  const time = (v: string | null) => (v ?? "").slice(0, 5);
+                  return (
+                    <div key={s.dia_semana}
+                      className={`rounded-2xl border p-3 ${s.trabaja ? "border-neutral-300 bg-white" : "border-neutral-200 bg-neutral-50"}`}>
+                      <div className="grid gap-3 sm:grid-cols-[150px_1fr] sm:items-center">
+                        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 font-bold">
+                          <input type="checkbox" className="h-5 w-5 accent-neutral-950" checked={s.trabaja}
+                            aria-label={`Trabaja el ${DAYS[s.dia_semana].toLowerCase()}`}
+                            onChange={(e) => set({ trabaja: e.target.checked })} />
+                          {DAYS[s.dia_semana]}
+                          {!s.trabaja && <span className="text-xs font-semibold text-neutral-400">Descansa</span>}
+                        </label>
+                        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                          {([
+                            ["hora_entrada", "Entrada"],
+                            ["hora_salida", "Salida"],
+                            ["comida_inicio", "Comida desde"],
+                            ["comida_fin", "Comida hasta"],
+                          ] as const).map(([field, label]) => (
+                            <label key={field} className="block">
+                              <span className="mb-1 block text-[0.65rem] font-bold uppercase tracking-wider text-neutral-500">
+                                {label}
+                              </span>
+                              <input type="time" disabled={!s.trabaja} value={time(s[field])}
+                                aria-label={`${label} del ${DAYS[s.dia_semana].toLowerCase()}`}
+                                className="min-h-11 w-full rounded-xl border border-neutral-300 bg-white px-2.5 py-2 text-sm shadow-sm outline-none transition focus:border-neutral-950 focus:ring-2 focus:ring-[color:var(--admin-accent)] disabled:bg-neutral-100 disabled:text-neutral-400"
+                                onChange={(e) => set({ [field]: e.target.value || null })} />
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="sticky bottom-3 mt-6 grid gap-2 rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:grid-cols-[1fr_auto]">
+                <button className={`${btnCls} min-h-12 text-base`} type="submit" disabled={readOnly}>
+                  <Save className="h-5 w-5" aria-hidden="true" /> Guardar barbero
+                </button>
+                <button className={`${btnGhost} min-h-12`} type="button" onClick={() => setEditor(null)}>
+                  Cancelar sin guardar
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+
+        {vacationBarber && (
+          <div className="mt-6 rounded-3xl border-2 border-neutral-950 bg-neutral-50 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.24em] text-neutral-500">
+                  Vacaciones / días no disponibles
+                </p>
+                <h3 className="mt-1 text-xl font-bold">{vacationBarber.nombre}</h3>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-neutral-600">
+                  Esto solo afecta a <strong>{vacationBarber.nombre}</strong>. La barbería sigue
+                  abierta y los demás barberos sí pueden recibir citas. Al cliente solo se le
+                  muestra “Vacaciones” o “No disponible”, nunca el motivo detallado.
+                </p>
+              </div>
+              <button className={btnGhost} type="button" onClick={() => setVacationBarberId(null)}>
+                <X className="h-4 w-4" aria-hidden="true" /> Cerrar
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              {timeOffFor(vacationBarber.id).map((v) => {
+                const past = v.fecha_fin < today;
+                return (
+                  <div key={v.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white p-4 ${past ? "border-neutral-200 opacity-60" : "border-neutral-300"}`}>
+                    <p className="text-sm">
+                      <strong className="capitalize">{formatRange(v.fecha_inicio, v.fecha_fin)}</strong>
+                      <span className="text-neutral-500"> · {v.motivo}{past ? " · ya pasó" : ""}</span>
+                    </p>
+                    <button className={btnGhost} type="button" disabled={readOnly}
+                      title={readOnly ? "No disponible en modo solo lectura" : "Borrar estas vacaciones"}
+                      onClick={() => run(
+                        async () => supabase.from("barber_time_off").delete().eq("id", v.id),
+                        `Vacaciones de ${vacationBarber.nombre} borradas.`,
+                      )}>
+                      <Trash2 className="h-4 w-4" aria-hidden="true" /> Borrar
+                    </button>
+                  </div>
+                );
+              })}
+              {timeOffFor(vacationBarber.id).length === 0 && (
+                <p className="rounded-2xl border border-dashed border-neutral-300 bg-white px-4 py-5 text-center text-sm text-neutral-500">
+                  Sin vacaciones marcadas para {vacationBarber.nombre}.
+                </p>
+              )}
+            </div>
+
+            <form
+              className="mt-4 grid items-end gap-3 rounded-2xl border border-neutral-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+              onSubmit={(e) => { e.preventDefault(); saveVacation(vacationBarber); }}
             >
-              Guardar turno de {b.nombre}
-            </button>
+              <div>
+                <label className={labelCls} htmlFor="vacation-from">Desde</label>
+                <input id="vacation-from" className={inputCls} type="date" required disabled={readOnly}
+                  value={vacationForm.fecha_inicio}
+                  onChange={(e) => setVacationForm({
+                    ...vacationForm,
+                    fecha_inicio: e.target.value,
+                    fecha_fin: vacationForm.fecha_fin < e.target.value ? e.target.value : vacationForm.fecha_fin,
+                  })} />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="vacation-to">Hasta</label>
+                <input id="vacation-to" className={inputCls} type="date" required disabled={readOnly}
+                  min={vacationForm.fecha_inicio}
+                  value={vacationForm.fecha_fin}
+                  onChange={(e) => setVacationForm({ ...vacationForm, fecha_fin: e.target.value })} />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="vacation-reason">Motivo</label>
+                <select id="vacation-reason" className={inputCls} disabled={readOnly}
+                  value={vacationForm.motivo}
+                  onChange={(e) => setVacationForm({ ...vacationForm, motivo: e.target.value })}>
+                  {TIME_OFF_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+                {vacationForm.motivo === "Otro" && (
+                  <input className={`${inputCls} mt-2`} disabled={readOnly} required
+                    placeholder="Escribe el motivo"
+                    value={vacationForm.motivo_otro}
+                    onChange={(e) => setVacationForm({ ...vacationForm, motivo_otro: e.target.value })} />
+                )}
+              </div>
+              <button className={`${btnCls} min-h-12`} type="submit" disabled={readOnly}
+                title={readOnly ? "No disponible en modo solo lectura" : "Agregar vacaciones"}>
+                <CalendarOff className="h-4 w-4" aria-hidden="true" /> Agregar
+              </button>
+              {readOnly && (
+                <p className="text-sm font-medium text-red-800 sm:col-span-2 lg:col-span-4">
+                  Modo solo lectura: no se pueden agregar vacaciones hasta reactivar el servicio.
+                </p>
+              )}
+            </form>
           </div>
-        ))}
+        )}
       </section>
 
       <section className={sectionCls}>
-        <h2 className="text-2xl font-bold tracking-tight">Horario de atención y reglas de apartado</h2>
-        <p className="mt-1 text-sm leading-6 text-neutral-500">Días abiertos, anticipación mínima y cuántos días adelante se puede apartar.</p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[480px] text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase text-neutral-500">
-                <th className="px-2 py-2">Día</th><th>Abierto</th><th>Apertura</th><th>Cierre</th>
-              </tr>
-            </thead>
-            <tbody>
-              {DAYS.map((dayName, dia) => {
-                const h = hourFor(dia);
-                const set = (patch: Partial<BusinessHour>) =>
-                  setHourDrafts({ ...hourDrafts, [dia]: { ...h, ...patch } });
-                return (
-                  <tr key={dia} className="border-t border-neutral-100">
-                    <td className="px-2 py-2 font-semibold">{dayName}</td>
-                    <td>
-                      <input type="checkbox" className="h-5 w-5 cursor-pointer accent-neutral-950"
-                        checked={h.abierto}
-                        onChange={(e) => set({ abierto: e.target.checked })} />
-                    </td>
-                    <td className="px-1 py-1">
-                      <input type="time" className="min-h-11 rounded-xl border border-neutral-300 bg-white px-2.5 py-2 text-sm shadow-sm outline-none transition focus:border-neutral-950 focus:ring-2 focus:ring-[color:var(--admin-accent)] disabled:bg-neutral-100 disabled:text-neutral-400"
-                        disabled={!h.abierto} value={(h.hora_apertura ?? "").slice(0, 5)}
-                        onChange={(e) => set({ hora_apertura: e.target.value || null })} />
-                    </td>
-                    <td className="px-1 py-1">
-                      <input type="time" className="min-h-11 rounded-xl border border-neutral-300 bg-white px-2.5 py-2 text-sm shadow-sm outline-none transition focus:border-neutral-950 focus:ring-2 focus:ring-[color:var(--admin-accent)] disabled:bg-neutral-100 disabled:text-neutral-400"
-                        disabled={!h.abierto} value={(h.hora_cierre ?? "").slice(0, 5)}
-                        onChange={(e) => set({ hora_cierre: e.target.value || null })} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <h2 className="text-2xl font-bold tracking-tight">Horario de la barbería</h2>
+        <p className="mt-1 text-sm leading-6 text-neutral-500">
+          Horario general del local y reglas para apartar. Cada barbero además tiene su propio turno arriba.
+        </p>
+        <div className="mt-4 space-y-2">
+          {DAYS.map((dayName, dia) => {
+            const h = hourFor(dia);
+            const set = (patch: Partial<BusinessHour>) =>
+              setHourDrafts({ ...hourDrafts, [dia]: { ...h, ...patch } });
+            return (
+              <div key={dia} className={`grid gap-3 rounded-2xl border p-3 sm:grid-cols-[150px_1fr] sm:items-center ${h.abierto ? "border-neutral-300 bg-white" : "border-neutral-200 bg-neutral-50"}`}>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 font-bold">
+                  <input type="checkbox" className="h-5 w-5 accent-neutral-950" checked={h.abierto}
+                    disabled={readOnly}
+                    aria-label={`Barbería abierta el ${dayName.toLowerCase()}`}
+                    onChange={(e) => set({ abierto: e.target.checked })} />
+                  {dayName}
+                  {!h.abierto && <span className="text-xs font-semibold text-neutral-400">Cerrado</span>}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="mb-1 block text-[0.65rem] font-bold uppercase tracking-wider text-neutral-500">Abre</span>
+                    <input type="time" disabled={readOnly || !h.abierto}
+                      value={(h.hora_apertura ?? "").slice(0, 5)}
+                      aria-label={`Apertura del ${dayName.toLowerCase()}`}
+                      className="min-h-11 w-full rounded-xl border border-neutral-300 bg-white px-2.5 py-2 text-sm shadow-sm outline-none transition focus:border-neutral-950 focus:ring-2 focus:ring-[color:var(--admin-accent)] disabled:bg-neutral-100 disabled:text-neutral-400"
+                      onChange={(e) => set({ hora_apertura: e.target.value || null })} />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[0.65rem] font-bold uppercase tracking-wider text-neutral-500">Cierra</span>
+                    <input type="time" disabled={readOnly || !h.abierto}
+                      value={(h.hora_cierre ?? "").slice(0, 5)}
+                      aria-label={`Cierre del ${dayName.toLowerCase()}`}
+                      className="min-h-11 w-full rounded-xl border border-neutral-300 bg-white px-2.5 py-2 text-sm shadow-sm outline-none transition focus:border-neutral-950 focus:ring-2 focus:ring-[color:var(--admin-accent)] disabled:bg-neutral-100 disabled:text-neutral-400"
+                      onChange={(e) => set({ hora_cierre: e.target.value || null })} />
+                  </label>
+                </div>
+              </div>
+            );
+          })}
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div>
-            <label className={labelCls}>Anticipación mínima (horas)</label>
-            <input className={inputCls} type="number" min={0} step={0.5}
+            <label className={labelCls} htmlFor="min-lead">Anticipación mínima (horas)</label>
+            <input id="min-lead" className={inputCls} type="number" min={0} step={0.5} disabled={readOnly}
               value={settings.anticipacion_minima_horas}
               onChange={(e) => setSettings({ ...settings, anticipacion_minima_horas: Number(e.target.value) })} />
           </div>
           <div>
-            <label className={labelCls}>Días máximos para apartar</label>
-            <input className={inputCls} type="number" min={1} max={60}
+            <label className={labelCls} htmlFor="max-days">Días máximos para apartar</label>
+            <input id="max-days" className={inputCls} type="number" min={1} max={60} disabled={readOnly}
               value={settings.dias_maximos_apartar}
               onChange={(e) => setSettings({ ...settings, dias_maximos_apartar: Number(e.target.value) })} />
           </div>
         </div>
         <button
-          className={`${btnCls} mt-4`}
+          className={`${btnCls} mt-4 min-h-12`}
+          type="button"
+          disabled={readOnly}
+          title={readOnly ? "No disponible en modo solo lectura" : "Guardar horario de la barbería"}
           onClick={async () => {
+            const invalid = DAYS.map((_, dia) => hourFor(dia)).find(
+              (h) => h.abierto && (!h.hora_apertura || !h.hora_cierre || h.hora_cierre <= h.hora_apertura),
+            );
+            if (invalid) {
+              setNotice(`Revisa el horario del ${DAYS[invalid.dia_semana].toLowerCase()}: el cierre debe ser después de la apertura.`);
+              return;
+            }
+            setNotice(null);
             const okHours = await run(
               async () =>
                 supabase.from("business_hours").upsert(
@@ -1513,7 +1936,7 @@ function BarbersTab(props: {
                   }),
                   { onConflict: "business_id,dia_semana" },
                 ),
-              "Horario guardado.",
+              "Horario de la barbería guardado.",
             );
             if (!okHours) return;
             const okSettings = await run(
@@ -1523,61 +1946,87 @@ function BarbersTab(props: {
             if (okSettings) props.setBusiness({ ...business, ...settings });
           }}
         >
-          Guardar horario y reglas
+          <Save className="h-4 w-4" aria-hidden="true" /> Guardar horario de la barbería
         </button>
       </section>
 
       <section className={sectionCls}>
-        <h2 className="text-2xl font-bold tracking-tight">Cierres especiales</h2>
-        <p className="text-sm text-neutral-500">Vacaciones, festivos o remodelación: esos días no se pueden apartar.</p>
-        <div className="mt-3 space-y-2">
+        <h2 className="text-2xl font-bold tracking-tight">Cierres de toda la barbería</h2>
+        <p className="mt-1 text-sm leading-6 text-neutral-500">
+          Festivo, remodelación o vacaciones de todo el local: esos días nadie puede apartar.
+          Para un solo barbero usa su botón <strong className="text-neutral-800">Vacaciones</strong> arriba.
+        </p>
+        <div className="mt-4 space-y-2">
           {props.closures.map((c) => (
-            <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-neutral-50/80 p-4 transition hover:border-neutral-300 hover:bg-white">
+            <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-neutral-50/80 p-4">
               <p className="text-sm">
-                <strong>{c.motivo}</strong> · {c.fecha_inicio}
-                {c.fecha_fin !== c.fecha_inicio ? ` a ${c.fecha_fin}` : ""}
+                <strong>{c.motivo}</strong>
+                <span className="capitalize text-neutral-600"> · {formatRange(c.fecha_inicio, c.fecha_fin)}</span>
               </p>
-              <button className={btnGhost}
+              <button className={btnGhost} type="button" disabled={readOnly}
+                title={readOnly ? "No disponible en modo solo lectura" : "Eliminar cierre"}
                 onClick={() => run(async () => supabase.from("special_closures").delete().eq("id", c.id),
                   "Cierre eliminado.")}>
-                Eliminar
+                <Trash2 className="h-4 w-4" aria-hidden="true" /> Eliminar
               </button>
             </div>
           ))}
-          {props.closures.length === 0 && <p className="text-sm text-neutral-400">Sin cierres marcados.</p>}
+          {props.closures.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 px-4 py-5 text-center text-sm text-neutral-500">
+              Sin cierres marcados.
+            </p>
+          )}
         </div>
         <form
-          className="mt-4 grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
+          className="mt-4 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (readOnly) return;
+            const fin = closure.fecha_fin || closure.fecha_inicio;
+            if (fin < closure.fecha_inicio) {
+              setNotice("Revisa las fechas del cierre: el fin no puede ser antes del inicio.");
+              return;
+            }
+            setNotice(null);
             const ok = await run(
               async () => supabase.from("special_closures").insert({
                 business_id: business.id,
                 fecha_inicio: closure.fecha_inicio,
-                fecha_fin: closure.fecha_fin || closure.fecha_inicio,
+                fecha_fin: fin,
                 motivo: closure.motivo,
               }),
-              "Cierre especial guardado.",
+              "Cierre de toda la barbería guardado.",
             );
-            if (ok) setClosure({ fecha_inicio: "", fecha_fin: "", motivo: "Vacaciones" });
+            if (ok) setClosure({ fecha_inicio: "", fecha_fin: "", motivo: "Cerrado" });
           }}
         >
           <div>
-            <label className={labelCls}>Desde</label>
-            <input className={inputCls} type="date" required value={closure.fecha_inicio}
-              onChange={(e) => setClosure({ ...closure, fecha_inicio: e.target.value })} />
+            <label className={labelCls} htmlFor="closure-from">Desde</label>
+            <input id="closure-from" className={inputCls} type="date" required disabled={readOnly}
+              value={closure.fecha_inicio}
+              onChange={(e) => setClosure({
+                ...closure,
+                fecha_inicio: e.target.value,
+                fecha_fin: closure.fecha_fin && closure.fecha_fin < e.target.value ? e.target.value : closure.fecha_fin,
+              })} />
           </div>
           <div>
-            <label className={labelCls}>Hasta</label>
-            <input className={inputCls} type="date" value={closure.fecha_fin}
+            <label className={labelCls} htmlFor="closure-to">Hasta</label>
+            <input id="closure-to" className={inputCls} type="date" disabled={readOnly}
+              min={closure.fecha_inicio}
+              value={closure.fecha_fin}
               onChange={(e) => setClosure({ ...closure, fecha_fin: e.target.value })} />
           </div>
           <div>
-            <label className={labelCls}>Motivo</label>
-            <input className={inputCls} required value={closure.motivo}
+            <label className={labelCls} htmlFor="closure-reason">Motivo</label>
+            <input id="closure-reason" className={inputCls} required disabled={readOnly}
+              value={closure.motivo}
               onChange={(e) => setClosure({ ...closure, motivo: e.target.value })} />
           </div>
-          <button className={btnCls} type="submit">Agregar cierre</button>
+          <button className={`${btnCls} min-h-12`} type="submit" disabled={readOnly}
+            title={readOnly ? "No disponible en modo solo lectura" : "Agregar cierre"}>
+            Agregar cierre
+          </button>
         </form>
       </section>
     </div>

@@ -142,6 +142,20 @@ create table if not exists public.special_closures (
   check (fecha_fin >= fecha_inicio)
 );
 
+-- Vacaciones / días no disponibles de UN barbero (la barbería sigue
+-- abierta y los demás barberos sí reciben citas). El motivo detallado
+-- es interno: al público solo llega una etiqueta genérica por RPC.
+create table if not exists public.barber_time_off (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  barber_id uuid not null references public.barbers (id) on delete cascade,
+  fecha_inicio date not null,
+  fecha_fin date not null,
+  motivo text not null default 'Vacaciones',
+  created_at timestamptz not null default now(),
+  check (fecha_fin >= fecha_inicio)
+);
+
 create table if not exists public.appointments (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses (id) on delete cascade,
@@ -215,6 +229,10 @@ create index if not exists idx_blocks_business_inicio
 create index if not exists idx_services_business on public.services (business_id, orden);
 create index if not exists idx_barbers_business on public.barbers (business_id, orden);
 create index if not exists idx_profiles_business on public.profiles (business_id);
+create index if not exists idx_barber_time_off_business_fechas
+  on public.barber_time_off (business_id, fecha_inicio, fecha_fin);
+create index if not exists idx_barber_time_off_barber_fechas
+  on public.barber_time_off (barber_id, fecha_inicio, fecha_fin);
 
 -- Anti doble-reserva a nivel base de datos: un barbero no puede tener dos
 -- citas activas traslapadas, ni por la web ni capturadas a mano.
@@ -284,6 +302,41 @@ create trigger trg_blocks_appointments
   before insert or update of inicio, fin, barber_id
   on public.appointment_blocks
   for each row execute function public.check_block_against_appointments();
+
+-- Una cita nueva/movida (también manual) no puede caer en vacaciones de
+-- ese barbero. Las citas ya existentes NO se borran al crear vacaciones:
+-- el panel avisa el choque para moverlas/cancelarlas a mano.
+create or replace function public.check_appointment_against_time_off()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_tz text;
+begin
+  if new.estado not in ('pendiente', 'confirmada') then
+    return new;
+  end if;
+  select zona_horaria into v_tz from public.businesses where id = new.business_id;
+  if exists (
+    select 1 from public.barber_time_off v
+    where v.business_id = new.business_id
+      and v.barber_id = new.barber_id
+      and (new.inicio at time zone coalesce(v_tz, 'America/Mexico_City'))::date
+          between v.fecha_inicio and v.fecha_fin
+  ) then
+    raise exception 'Ese barbero no está disponible en esa fecha. Elige otro día u otro barbero.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_appointments_time_off on public.appointments;
+create trigger trg_appointments_time_off
+  before insert or update of inicio, fin, barber_id
+  on public.appointments
+  for each row execute function public.check_appointment_against_time_off();
 
 -- ---------------------------------------------------------------------
 -- Helpers de permisos
@@ -389,6 +442,7 @@ alter table public.barbers enable row level security;
 alter table public.barber_schedules enable row level security;
 alter table public.business_hours enable row level security;
 alter table public.special_closures enable row level security;
+alter table public.barber_time_off enable row level security;
 alter table public.appointments enable row level security;
 alter table public.appointment_blocks enable row level security;
 alter table public.promotions enable row level security;
@@ -500,6 +554,44 @@ begin
   end loop;
 end $$;
 
+-- Vacaciones por barbero: NUNCA lectura pública directa (el motivo puede
+-- ser personal). El miembro lee las de su negocio; solo el admin las
+-- crea/edita/borra y solo si el servicio está operable. Al cliente solo
+-- le llega rango + etiqueta genérica por la RPC get_barber_time_off.
+drop policy if exists barber_time_off_member_read on public.barber_time_off;
+create policy barber_time_off_member_read on public.barber_time_off
+  for select to authenticated
+  using (public.is_business_member(business_id));
+drop policy if exists barber_time_off_admin_insert on public.barber_time_off;
+create policy barber_time_off_admin_insert on public.barber_time_off
+  for insert to authenticated
+  with check (
+    public.is_business_admin(business_id)
+    and public.business_is_operable(business_id)
+    and exists (
+      select 1 from public.barbers b
+      where b.id = barber_id and b.business_id = business_id
+    )
+  );
+drop policy if exists barber_time_off_admin_update on public.barber_time_off;
+create policy barber_time_off_admin_update on public.barber_time_off
+  for update to authenticated
+  using (public.is_business_admin(business_id)
+         and public.business_is_operable(business_id))
+  with check (
+    public.is_business_admin(business_id)
+    and public.business_is_operable(business_id)
+    and exists (
+      select 1 from public.barbers b
+      where b.id = barber_id and b.business_id = business_id
+    )
+  );
+drop policy if exists barber_time_off_admin_delete on public.barber_time_off;
+create policy barber_time_off_admin_delete on public.barber_time_off
+  for delete to authenticated
+  using (public.is_business_admin(business_id)
+         and public.business_is_operable(business_id));
+
 -- Citas y bloqueos: NUNCA públicos (traen teléfonos). El miembro siempre
 -- puede LEER lo suyo (suspendido/cancelado: ver y exportar su lista);
 -- crear/editar/borrar solo si el servicio está operable (activo/gracia).
@@ -578,6 +670,37 @@ revoke all on function public.get_business_service_status(text) from anon;
 grant execute on function public.get_business_service_status(text) to authenticated;
 
 -- ---------------------------------------------------------------------
+-- RPC pública: vacaciones por barbero SIN motivo detallado.
+-- Solo barbero, rango y etiqueta genérica para pintar el calendario.
+-- ---------------------------------------------------------------------
+create or replace function public.get_barber_time_off(p_business_slug text)
+returns table (
+  barber_id uuid,
+  fecha_inicio date,
+  fecha_fin date,
+  etiqueta_publica text
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select v.barber_id, v.fecha_inicio, v.fecha_fin,
+         case when lower(v.motivo) like '%vacacion%'
+              then 'Vacaciones' else 'No disponible' end
+  from public.barber_time_off v
+  join public.businesses b on b.id = v.business_id
+  join public.barbers bar on bar.id = v.barber_id and bar.activo
+  where b.slug = p_business_slug and b.activo
+    and b.estado_servicio in ('activo', 'gracia')
+    and v.fecha_fin >= (now() at time zone b.zona_horaria)::date
+  order by v.fecha_inicio;
+$$;
+
+revoke all on function public.get_barber_time_off(text) from public;
+grant execute on function public.get_barber_time_off(text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
 -- RPC pública: rangos ocupados sin datos personales
 -- ---------------------------------------------------------------------
 create or replace function public.get_availability(
@@ -606,7 +729,18 @@ as $$
   where b.slug = p_business_slug and b.activo
     and b.estado_servicio in ('activo', 'gracia')
     and bl.inicio < (p_to + 1)::timestamp at time zone b.zona_horaria
-    and bl.fin > p_from::timestamp at time zone b.zona_horaria;
+    and bl.fin > p_from::timestamp at time zone b.zona_horaria
+  union all
+  -- Vacaciones de un barbero como rango ocupado de días completos.
+  select v.barber_id,
+         v.fecha_inicio::timestamp at time zone b.zona_horaria,
+         (v.fecha_fin + 1)::timestamp at time zone b.zona_horaria
+  from public.barber_time_off v
+  join public.businesses b on b.id = v.business_id
+  where b.slug = p_business_slug and b.activo
+    and b.estado_servicio in ('activo', 'gracia')
+    and v.fecha_inicio <= p_to
+    and v.fecha_fin >= p_from;
 $$;
 
 -- ---------------------------------------------------------------------
@@ -724,6 +858,11 @@ begin
       where a.barber_id = v_barber.id
         and a.estado in ('pendiente', 'confirmada')
         and tstzrange(a.inicio, a.fin) && tstzrange(p_inicio, v_fin)
+    ) and not exists (
+      select 1 from public.barber_time_off v
+      where v.business_id = v_business.id
+        and v.barber_id = v_barber.id
+        and v_local_date between v.fecha_inicio and v.fecha_fin
     ) and not exists (
       select 1 from public.appointment_blocks bl
       where bl.business_id = v_business.id

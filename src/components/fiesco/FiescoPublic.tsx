@@ -178,6 +178,7 @@ export default function FiescoPublic({
       schedules: data.schedules,
       hours: data.hours,
       closures: data.closures,
+      barberTimeOff: data.barberTimeOff,
       busy,
     });
   }, [data, service, barberId, busy]);
@@ -377,9 +378,9 @@ export default function FiescoPublic({
     : "";
 
   const navLinks = [
-    ["Equipo", "equipo"],
     ["Servicios", "servicios"],
     ["Citas", "citas"],
+    ["Equipo", "equipo"],
     ["Galería", "galeria"],
     ["Productos", "productos"],
     ["Ubicación", "ubicacion"],
@@ -557,98 +558,6 @@ export default function FiescoPublic({
           </div>
         </section>
       )}
-
-       {/* Equipo */}
-      <section id="equipo" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <SectionHeading eyebrow="Manos expertas" title="El equipo" />
-          <p className="max-w-sm text-sm leading-relaxed text-neutral-500">
-            Toca a tu barbero para agendar directo con él, o deja que la barbería
-            te asigne al primero disponible.
-          </p>
-        </div>
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <button
-            type="button"
-            aria-pressed={barberId === "any"}
-            onClick={() => chooseBarber("any", true)}
-            className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
-              barberId === "any"
-                ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
-                : "border-neutral-200 bg-white hover:border-neutral-400"
-            }`}
-          >
-            <span
-              className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
-                barberId === "any" ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
-              }`}
-              aria-hidden
-            >
-              {business.nombre.charAt(0).toUpperCase()}
-            </span>
-            <span className="mt-4 block font-display text-2xl font-semibold">
-              Sin preferencia
-            </span>
-            <span className={`mt-1 block text-sm ${barberId === "any" ? "text-neutral-300" : "text-neutral-500"}`}>
-              Primero disponible
-            </span>
-            <span
-              className="mt-4 block text-sm font-semibold underline underline-offset-4"
-              style={barberId === "any" ? { color: GOLD } : undefined}
-            >
-              {barberId === "any" ? "Elegido · agendar" : "Agendar así"}
-            </span>
-          </button>
-          {data.barbers.map((b) => {
-            const selected = barberId === b.id;
-            return (
-              <button
-                key={b.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => chooseBarber(b.id, true)}
-                className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
-                  selected
-                    ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
-                    : "border-neutral-200 bg-white hover:border-neutral-400"
-                }`}
-              >
-                {b.foto_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={b.foto_url}
-                    alt={b.nombre}
-                    className="mx-auto h-24 w-24 rounded-full object-cover ring-2 ring-neutral-100"
-                  />
-                ) : (
-                  <span
-                    className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
-                      selected ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
-                    }`}
-                    aria-hidden
-                  >
-                    {b.nombre.charAt(0)}
-                  </span>
-                )}
-                <span className="mt-4 block font-display text-2xl font-semibold">
-                  {b.nombre}
-                </span>
-                {b.especialidad && (
-                  <span className={`mt-1 block text-sm ${selected ? "text-neutral-300" : "text-neutral-500"}`}>
-                    {b.especialidad}
-                  </span>
-                )}
-                <span
-                  className="mt-4 block text-sm font-semibold underline underline-offset-4"
-                  style={selected ? { color: GOLD } : undefined}
-                >
-                  {selected ? "Elegido · agendar" : "Agendar con él"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
 
       {/* Servicios */}
       <section id="servicios" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
@@ -1076,6 +985,98 @@ export default function FiescoPublic({
               </aside>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Equipo */}
+      <section id="equipo" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <SectionHeading eyebrow="Manos expertas" title="El equipo" />
+          <p className="max-w-sm text-sm leading-relaxed text-neutral-500">
+            Toca a tu barbero para agendar directo con él, o deja que la barbería
+            te asigne al primero disponible.
+          </p>
+        </div>
+        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <button
+            type="button"
+            aria-pressed={barberId === "any"}
+            onClick={() => chooseBarber("any", true)}
+            className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
+              barberId === "any"
+                ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
+                : "border-neutral-200 bg-white hover:border-neutral-400"
+            }`}
+          >
+            <span
+              className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
+                barberId === "any" ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
+              }`}
+              aria-hidden
+            >
+              {business.nombre.charAt(0).toUpperCase()}
+            </span>
+            <span className="mt-4 block font-display text-2xl font-semibold">
+              Sin preferencia
+            </span>
+            <span className={`mt-1 block text-sm ${barberId === "any" ? "text-neutral-300" : "text-neutral-500"}`}>
+              Primero disponible
+            </span>
+            <span
+              className="mt-4 block text-sm font-semibold underline underline-offset-4"
+              style={barberId === "any" ? { color: GOLD } : undefined}
+            >
+              {barberId === "any" ? "Elegido · agendar" : "Agendar así"}
+            </span>
+          </button>
+          {data.barbers.map((b) => {
+            const selected = barberId === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => chooseBarber(b.id, true)}
+                className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
+                  selected
+                    ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
+                    : "border-neutral-200 bg-white hover:border-neutral-400"
+                }`}
+              >
+                {b.foto_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={b.foto_url}
+                    alt={b.nombre}
+                    className="mx-auto h-24 w-24 rounded-full object-cover ring-2 ring-neutral-100"
+                  />
+                ) : (
+                  <span
+                    className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
+                      selected ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
+                    }`}
+                    aria-hidden
+                  >
+                    {b.nombre.charAt(0)}
+                  </span>
+                )}
+                <span className="mt-4 block font-display text-2xl font-semibold">
+                  {b.nombre}
+                </span>
+                {b.especialidad && (
+                  <span className={`mt-1 block text-sm ${selected ? "text-neutral-300" : "text-neutral-500"}`}>
+                    {b.especialidad}
+                  </span>
+                )}
+                <span
+                  className="mt-4 block text-sm font-semibold underline underline-offset-4"
+                  style={selected ? { color: GOLD } : undefined}
+                >
+                  {selected ? "Elegido · agendar" : "Agendar con él"}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 

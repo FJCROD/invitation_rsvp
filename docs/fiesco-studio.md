@@ -43,8 +43,11 @@ otro slug es 404.
    separar facturación/riesgo de otro producto).
 2. En **SQL Editor**, pega y corre completo `supabase/fiesco-studio.sql`.
    Es re-ejecutable: no borra datos ni sobrescribe ediciones del panel.
-   Crea tablas, RLS, RPC `get_availability` y `create_appointment`,
-   anti doble-reserva, bucket `gallery` y el seed de Fiesco Studio.
+   Crea tablas, RLS, RPC `get_availability`, `get_barber_time_off` y
+   `create_appointment`, anti doble-reserva, bucket `gallery` y el seed
+   de Fiesco Studio. **Si la base ya existía, vuelve a correrlo completo**
+   para crear `barber_time_off` (vacaciones por barbero) y actualizar las
+   RPC; es re-ejecutable y no borra datos.
 3. En **Authentication → Users**, crea el usuario administrador
    (correo y contraseña del negocio o tuyo).
 4. En **SQL Editor**, dale perfil de admin a ese usuario (cambia el correo):
@@ -90,9 +93,12 @@ Entra a `/fiesco-studio/admin` y en este orden:
    dirección exacta, enlace de mapa, enlace de reseñas de Google,
    Instagram/Facebook/TikTok.
 2. **Servicios y precios:** nombres, precios y duraciones reales.
-3. **Barberos y horarios:** nombres y especialidades reales, días y turno
-   de cada barbero (entrada, salida, comida), horario de atención,
-   anticipación mínima y días máximos para apartar.
+3. **Barberos y horarios:** en cada tarjeta, **Editar** abre un solo
+   formulario con todo del barbero (nombre, especialidad, foto, orden,
+   activo y horarios por día con entrada, salida y comida) y un solo
+   botón **Guardar barbero**. **Agregar barbero** usa el mismo formulario.
+   Abajo, separados, están **Horario de la barbería** (horario general,
+   anticipación mínima y días máximos) y **Cierres de toda la barbería**.
 4. **Página:** dinámicas vigentes, fotos reales en la galería
    (se suben a Supabase Storage), productos y precios reales.
 5. Prueba una cita completa desde la página pública y verifica que caiga
@@ -101,10 +107,39 @@ Entra a `/fiesco-studio/admin` y en este orden:
 ### Qué pedirle a la barbería
 Servicios y precios reales · nombres y especialidad de los barberos ·
 días y horario de cada barbero (entrada, salida, comida) · horario de
-atención y días de cierre/vacaciones próximas · WhatsApp oficial donde
+atención, días de cierre de todo el local y vacaciones próximas de
+cada barbero · WhatsApp oficial donde
 recibir citas · dirección exacta y enlace de Google Maps · enlace de
 reseñas de Google · fotos de resultados y del studio · productos que
 venden y precios · redes sociales.
+
+## Vacaciones de un solo barbero
+
+En **Barberos y horarios**, cada tarjeta tiene botón **Vacaciones**.
+Ahí se agrega un rango **Desde–Hasta** con motivo (Vacaciones,
+Compromiso personal, Enfermedad u Otro), se ven las próximas y pasadas,
+y se puede borrar una.
+
+- Solo afecta a ese barbero: la barbería sigue abierta y los demás
+  barberos sí reciben citas, también en “sin preferencia”.
+- Si el cliente elige a ese barbero, esos días salen en gris/tachados
+  con etiqueta genérica **“Vacaciones”** o **“No disponible”**. El motivo
+  detallado es interno del negocio y nunca llega al público (tabla
+  `barber_time_off` sin lectura pública; la RPC `get_barber_time_off`
+  solo devuelve barbero, rango y etiqueta).
+- La RPC `create_appointment` y un trigger rechazan citas nuevas o
+  movidas que caigan en vacaciones de ese barbero, aunque se manipule
+  el frente o se capture a mano.
+- Si ya había citas en esas fechas, **no se borran**: al guardar, el
+  panel avisa cuántas hay y de quién, para moverlas o cancelarlas desde
+  **Citas**.
+- Es distinto de **Cierres de toda la barbería** (festivo/remodelación:
+  nadie aparta). En suspensión por pago, vacaciones y horarios se ven
+  en solo lectura; no se puede editar ni agregar hasta reactivar.
+
+Para activar esto en una base ya creada: **re-corre completo
+`supabase/fiesco-studio.sql`** en SQL Editor antes de desplegar el
+frontend nuevo. No borra datos ni sobrescribe ediciones del panel.
 
 ## Dar de alta otra barbería (mismo sitio, misma base)
 
@@ -300,15 +335,16 @@ y la reescritura. Hoy la URL oficial es `/<slug>` en el mismo sitio.
 
 - **Disponibilidad:** la página pinta el calendario con la lógica de
   `src/lib/fiesco/availability.ts` (horario del negocio, turno/comida de
-  cada barbero, cierres especiales, duración del servicio, anticipación
-  y días máximos) y los rangos ocupados que devuelve la RPC
-  `get_availability` (sin nombres ni teléfonos).
+  cada barbero, vacaciones por barbero, cierres especiales, duración
+  del servicio, anticipación y días máximos) y los rangos ocupados que
+  devuelve la RPC `get_availability` (sin nombres ni teléfonos).
 - **Crear cita:** solo por la RPC `create_appointment`, que valida todo
   otra vez en el servidor (teléfono mexicano de 10 dígitos, reglas de
   disponibilidad, traslapes) e inserta con estado `pendiente`.
   Además, una constraint de exclusión (`btree_gist`) impide dos citas
   activas traslapadas del mismo barbero aunque se capturen a mano, y
-  triggers impiden citas sobre bloqueos y bloqueos sobre citas.
+  triggers impiden citas sobre bloqueos, bloqueos sobre citas y citas
+  en vacaciones de ese barbero.
 - **Seguridad (RLS):** el público solo lee datos públicos de negocios
   que pueden agendar (`activo`/`gracia`); en suspensión solo la marca
   para la pantalla neutra, y nunca citas ni teléfonos. El panel exige

@@ -71,6 +71,26 @@ export type BusinessHour = {
   hora_cierre: string | null;
 };
 
+/** Vacaciones / días no disponibles de UN barbero. El motivo detallado
+ *  es interno del negocio; al público solo llega `etiqueta_publica`. */
+export type BarberTimeOff = {
+  id: string;
+  business_id: string;
+  barber_id: string;
+  fecha_inicio: string; // YYYY-MM-DD
+  fecha_fin: string;
+  motivo: string;
+  created_at?: string;
+};
+
+/** Lo único que ve el cliente: rango y etiqueta genérica, sin motivo. */
+export type PublicBarberTimeOff = Pick<
+  BarberTimeOff,
+  "barber_id" | "fecha_inicio" | "fecha_fin"
+> & {
+  etiqueta_publica: "Vacaciones" | "No disponible";
+};
+
 export type SpecialClosure = {
   id: string;
   business_id: string;
@@ -158,6 +178,7 @@ export type PublicData = {
   schedules: BarberSchedule[];
   hours: BusinessHour[];
   closures: SpecialClosure[];
+  barberTimeOff: PublicBarberTimeOff[];
   promotions: Promotion[];
   gallery: GalleryItem[];
   products: Product[];

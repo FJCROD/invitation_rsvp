@@ -105,6 +105,7 @@ export const seedPublicData: Omit<PublicData, "fromDatabase" | "configWarning"> 
     hora_cierre: dia === 0 ? null : "20:00",
   })),
   closures: [],
+  barberTimeOff: [],
   promotions: [
     {
       id: "60000000-0000-4000-8000-000000000001",

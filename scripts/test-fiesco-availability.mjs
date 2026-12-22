@@ -143,4 +143,46 @@ assert.equal(far.available, false);
 // Conversión zona horaria: 12:00 México = 18:00 UTC (UTC-6 sin horario de verano).
 assert.equal(zonedToUtc("2026-12-22", "12:00", tz).toISOString(), "2026-12-22T18:00:00.000Z");
 
+// Vacaciones solo de Barbero 1 (martes-miércoles): elegido = Vacaciones,
+// sin preferencia sigue ofreciendo a Barbero 2 / especialista.
+const barberTimeOff = [{
+  barber_id: b1.id, fecha_inicio: "2026-12-22", fecha_fin: "2026-12-23",
+  etiqueta_publica: "Vacaciones",
+}];
+const b1Vacation = dayAvailability(
+  { ...base, barberId: b1.id, barberTimeOff }, "2026-12-22",
+);
+assert.equal(b1Vacation.available, false);
+assert.equal(b1Vacation.reason, "Vacaciones");
+const anyVacation = dayAvailability(
+  { ...base, barberId: "any", barberTimeOff }, "2026-12-22",
+);
+assert.ok(anyVacation.available, "otros barberos sí trabajan");
+assert.ok(
+  anyVacation.slots.every((s) => !s.barberIds.includes(b1.id)),
+  "Barbero 1 no aparece en sin preferencia durante sus vacaciones",
+);
+assert.ok(
+  anyVacation.slots.some((s) => s.barberIds.includes(b2.id)),
+  "Barbero 2 sigue disponible",
+);
+const b1Back = dayAvailability(
+  { ...base, barberId: b1.id, barberTimeOff }, "2026-12-24",
+);
+assert.ok(b1Back.available, "al volver de vacaciones vuelve a ofrecerse");
+
+// Motivo personal se muestra genérico, nunca el detalle interno.
+const personalOff = dayAvailability(
+  {
+    ...base, barberId: b2.id,
+    barberTimeOff: [{
+      barber_id: b2.id, fecha_inicio: "2026-12-22", fecha_fin: "2026-12-22",
+      etiqueta_publica: "No disponible",
+    }],
+  },
+  "2026-12-22",
+);
+assert.equal(personalOff.available, false);
+assert.equal(personalOff.reason, "No disponible");
+
 console.log("✓ Disponibilidad Fiesco: todas las pruebas pasaron");

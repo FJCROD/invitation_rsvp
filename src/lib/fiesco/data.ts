@@ -1,6 +1,13 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { seedPublicData } from "./seed";
-import type { Business, BusinessMeta, BusyRange, PublicData, ServiceStatus } from "./types";
+import type {
+  Business,
+  BusinessMeta,
+  BusyRange,
+  PublicBarberTimeOff,
+  PublicData,
+  ServiceStatus,
+} from "./types";
 import { isValidBusinessSlug, SEED_SLUG } from "./types";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -145,7 +152,7 @@ export async function loadPublicData(slug: string): Promise<PublicData | null> {
       // solo la marca para la pantalla neutra. Nada se borró en la base.
       return {
         business, services: [], barbers: [], schedules: [], hours: [],
-        closures: [], promotions: [], gallery: [], products: [],
+        closures: [], barberTimeOff: [], promotions: [], gallery: [], products: [],
         fromDatabase: true, configWarning: null,
       };
     }
@@ -167,6 +174,12 @@ export async function loadPublicData(slug: string): Promise<PublicData | null> {
       ? await supabase.from("barber_schedules").select("*").in("barber_id", barberIds)
       : { data: [] };
 
+    // Vacaciones por barbero vía RPC: solo rango + etiqueta genérica.
+    // El motivo detallado (compromiso, enfermedad…) nunca sale al público.
+    const timeOff = await supabase.rpc("get_barber_time_off", {
+      p_business_slug: slug,
+    });
+
     return {
       business,
       services: services.data ?? [],
@@ -174,10 +187,13 @@ export async function loadPublicData(slug: string): Promise<PublicData | null> {
       schedules: schedules.data ?? [],
       hours: hours.data ?? [],
       closures: closures.data ?? [],
+      barberTimeOff: (timeOff.data ?? []) as PublicBarberTimeOff[],
       promotions: promotions.data ?? [],
       gallery: gallery.data ?? [],
       products: products.data ?? [],
       fromDatabase: true,
+      // Si la RPC aún no existe (SQL sin re-correr), la página sigue
+      // funcionando sin vacaciones; docs/fiesco-studio.md indica re-correrlo.
       configWarning: null,
     };
   } catch {

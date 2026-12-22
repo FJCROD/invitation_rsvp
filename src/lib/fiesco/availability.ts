@@ -4,6 +4,7 @@ import type {
   Business,
   BusinessHour,
   BusyRange,
+  PublicBarberTimeOff,
   SpecialClosure,
 } from "./types";
 
@@ -110,6 +111,8 @@ export type AvailabilityInput = {
   schedules: BarberSchedule[];
   hours: BusinessHour[];
   closures: SpecialClosure[];
+  /** Vacaciones por barbero (etiqueta pública genérica, sin motivo). */
+  barberTimeOff?: PublicBarberTimeOff[];
   busy: BusyRange[];
   now?: Date;
 };
@@ -147,7 +150,29 @@ export function dayAvailability(
       ? input.barbers.filter((b) => b.activo)
       : input.barbers.filter((b) => b.id === input.barberId && b.activo);
 
-  const working = candidates
+  // Vacaciones de un solo barbero: ese barbero no recibe citas en el
+  // rango, pero la barbería sigue abierta y los demás sí trabajan.
+  const timeOffFor = (barberId: string) =>
+    (input.barberTimeOff ?? []).find(
+      (v) =>
+        v.barber_id === barberId &&
+        dateStr >= v.fecha_inicio &&
+        dateStr <= v.fecha_fin,
+    );
+  if (input.barberId !== "any") {
+    const off = timeOffFor(input.barberId);
+    if (off) {
+      return {
+        date: dateStr,
+        available: false,
+        reason: off.etiqueta_publica,
+        slots: [],
+      };
+    }
+  }
+  const availableCandidates = candidates.filter((b) => !timeOffFor(b.id));
+
+  const working = availableCandidates
     .map((barber) => {
       const sched = input.schedules.find(
         (s) => s.barber_id === barber.id && s.dia_semana === weekday,
@@ -166,7 +191,18 @@ export function dayAvailability(
     .filter((w): w is NonNullable<typeof w> => w !== null && w.end > w.start);
 
   if (working.length === 0) {
-    return { date: dateStr, available: false, reason: "No trabaja", slots: [] };
+    // Sin preferencia y todos los que trabajarían están de vacaciones:
+    // el motivo público es genérico, nunca el detalle interno.
+    const offLabels = candidates
+      .map((b) => timeOffFor(b.id)?.etiqueta_publica)
+      .filter(Boolean);
+    const reason =
+      candidates.length > 0 && offLabels.length === candidates.length
+        ? offLabels.includes("Vacaciones")
+          ? "Vacaciones"
+          : "No disponible"
+        : "No trabaja";
+    return { date: dateStr, available: false, reason, slots: [] };
   }
 
   const earliest = now.getTime() + input.business.anticipacion_minima_horas * 3600_000;
