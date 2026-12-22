@@ -37,6 +37,46 @@ const WEEKDAYS = [
   "Sábado",
 ];
 
+
+/**
+ * URL incrustable de Google Maps.
+ * El enlace normal de compartir (maps.app.goo.gl o /maps/place/...)
+ * no se puede meter en un iframe porque Google lo bloquea; solo
+ * funciona el enlace de "Insertar un mapa" (/maps/embed?pb=...) o
+ * la búsqueda con output=embed. Si url_mapa ya es de esos, se usa
+ * tal cual; si no, se arma con la dirección del negocio.
+ */
+function mapEmbedUrl(business: PublicData["business"]): string | null {
+  const raw = business.url_mapa?.trim();
+  if (raw) {
+    try {
+      const url = new URL(raw);
+      const host = url.hostname.replace(/^www\./, "");
+      if (
+        (host === "google.com" || host.endsWith(".google.com")) &&
+        (url.pathname.includes("/maps/embed") ||
+          url.searchParams.get("output") === "embed")
+      ) {
+        return raw;
+      }
+      const query =
+        url.searchParams.get("q") ?? url.searchParams.get("query");
+      if (query) {
+        return `https://www.google.com/maps?q=${encodeURIComponent(query)}&output=embed`;
+      }
+    } catch {
+      // url_mapa no es una URL válida: se intenta con la dirección.
+    }
+  }
+  const place = [business.nombre, business.direccion]
+    .filter(Boolean)
+    .join(", ")
+    .trim();
+  return place
+    ? `https://www.google.com/maps?q=${encodeURIComponent(place)}&output=embed`
+    : null;
+}
+
 function scrollToId(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -324,7 +364,8 @@ export default function FiescoPublic({
   function chooseBarber(id: string, scroll = false) {
     setBarberId(id);
     setTime("");
-    if (scroll) scrollToId("citas");
+    // La selección de barbero alimenta la agenda y sigue con servicios.
+    if (scroll) scrollToId("servicios");
   }
 
   async function submit() {
@@ -378,9 +419,9 @@ export default function FiescoPublic({
     : "";
 
   const navLinks = [
+    ["Equipo", "equipo"],
     ["Servicios", "servicios"],
     ["Citas", "citas"],
-    ["Equipo", "equipo"],
     ["Galería", "galeria"],
     ["Productos", "productos"],
     ["Ubicación", "ubicacion"],
@@ -413,7 +454,7 @@ export default function FiescoPublic({
             ))}
           </div>
           <a
-            href="#citas"
+            href="#equipo"
             className={`inline-flex min-h-[44px] items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200 ${focusCls}`}
           >
             Agendar
@@ -461,7 +502,7 @@ export default function FiescoPublic({
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <a
-              href="#citas"
+              href="#equipo"
               className={`inline-flex min-h-[52px] items-center rounded-full bg-white px-8 py-3.5 text-sm font-semibold text-neutral-950 shadow-lg transition hover:-translate-y-0.5 hover:bg-neutral-100 ${focusCls}`}
             >
               Agendar cita
@@ -546,7 +587,7 @@ export default function FiescoPublic({
                     </p>
                   )}
                   <a
-                    href="#citas"
+                    href="#equipo"
                     className={`mt-5 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-4 ${focusCls}`}
                     style={{ color: GOLD }}
                   >
@@ -559,13 +600,105 @@ export default function FiescoPublic({
         </section>
       )}
 
+      {/* Equipo */}
+      <section id="equipo" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <SectionHeading eyebrow="Manos expertas" title="El equipo" />
+          <p className="max-w-sm text-sm leading-relaxed text-neutral-500">
+            Primero elige a tu barbero y luego el servicio. Esa selección ya
+            queda puesta en la agenda.
+          </p>
+        </div>
+        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <button
+            type="button"
+            aria-pressed={barberId === "any"}
+            onClick={() => chooseBarber("any", true)}
+            className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
+              barberId === "any"
+                ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
+                : "border-neutral-200 bg-white hover:border-neutral-400"
+            }`}
+          >
+            <span
+              className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
+                barberId === "any" ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
+              }`}
+              aria-hidden
+            >
+              {business.nombre.charAt(0).toUpperCase()}
+            </span>
+            <span className="mt-4 block font-display text-2xl font-semibold">
+              Sin preferencia
+            </span>
+            <span className={`mt-1 block text-sm ${barberId === "any" ? "text-neutral-300" : "text-neutral-500"}`}>
+              Primero disponible
+            </span>
+            <span
+              className="mt-4 block text-sm font-semibold underline underline-offset-4"
+              style={barberId === "any" ? { color: GOLD } : undefined}
+            >
+              {barberId === "any" ? "Elegido · elegir servicio" : "Elegir y seguir"}
+            </span>
+          </button>
+          {data.barbers.map((b) => {
+            const selected = barberId === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => chooseBarber(b.id, true)}
+                className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
+                  selected
+                    ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
+                    : "border-neutral-200 bg-white hover:border-neutral-400"
+                }`}
+              >
+                {b.foto_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={b.foto_url}
+                    alt={b.nombre}
+                    className="mx-auto h-24 w-24 rounded-full object-cover ring-2 ring-neutral-100"
+                  />
+                ) : (
+                  <span
+                    className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
+                      selected ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
+                    }`}
+                    aria-hidden
+                  >
+                    {b.nombre.charAt(0)}
+                  </span>
+                )}
+                <span className="mt-4 block font-display text-2xl font-semibold">
+                  {b.nombre}
+                </span>
+                {b.especialidad && (
+                  <span className={`mt-1 block text-sm ${selected ? "text-neutral-300" : "text-neutral-500"}`}>
+                    {b.especialidad}
+                  </span>
+                )}
+                <span
+                  className="mt-4 block text-sm font-semibold underline underline-offset-4"
+                  style={selected ? { color: GOLD } : undefined}
+                >
+                  {selected ? "Elegido · elegir servicio" : "Elegir y seguir"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Servicios */}
       <section id="servicios" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <SectionHeading eyebrow="Menú de servicios" title="Servicios" />
           <p className="max-w-sm text-sm leading-relaxed text-neutral-500">
-            Toca un servicio para elegirlo y bajar directo a agendar. Precio y
-            duración claros, sin sorpresas.
+            Ahora elige el servicio. Al tocarlo bajas a la agenda con tu
+            barbero y servicio ya seleccionados.
           </p>
         </div>
         <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -637,7 +770,8 @@ export default function FiescoPublic({
           <div className="max-w-2xl">
             <SectionHeading eyebrow="Reserva en línea" title="Agenda tu cita" />
             <p className="mt-4 text-sm leading-relaxed text-neutral-500 sm:text-base">
-              Elige servicio, barbero y horario. Tu cita queda apartada y el
+              Tu barbero y servicio ya van elegidos. Solo falta fecha y hora;
+              tu cita queda apartada y el
               studio te la confirma por WhatsApp.
             </p>
           </div>
@@ -687,26 +821,8 @@ export default function FiescoPublic({
             <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
               <div className="rounded-3xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-8">
                 {/* Paso 1 */}
-                <StepHeading n={1} title="Servicio" />
-                <div className="mt-4">
-                  <label className={labelCls} htmlFor="f-service">Servicio</label>
-                  <select
-                    id="f-service"
-                    className={inputCls}
-                    value={service?.id ?? ""}
-                    onChange={(e) => chooseService(e.target.value)}
-                  >
-                    {data.services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.nombre} · {formatPrice(s.precio)} · {s.duracion_minutos} min
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Paso 2 */}
-                <div className="mt-9">
-                  <StepHeading n={2} title="Barbero" hint="O deja que la barbería te asigne al primero disponible." />
+                <div>
+                  <StepHeading n={1} title="Barbero" hint="O deja que la barbería te asigne al primero disponible." />
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   <button
@@ -772,6 +888,26 @@ export default function FiescoPublic({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Paso 2 */}
+                <div className="mt-9">
+                  <StepHeading n={2} title="Servicio" />
+                </div>
+                <div className="mt-4">
+                  <label className={labelCls} htmlFor="f-service">Servicio</label>
+                  <select
+                    id="f-service"
+                    className={inputCls}
+                    value={service?.id ?? ""}
+                    onChange={(e) => chooseService(e.target.value)}
+                  >
+                    {data.services.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nombre} · {formatPrice(s.precio)} · {s.duracion_minutos} min
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Paso 3 */}
@@ -923,17 +1059,16 @@ export default function FiescoPublic({
                   Tu cita
                 </p>
                 <dl className="mt-5 space-y-4 text-sm">
-                  <div className="flex items-start justify-between gap-4">
-                    <dt className="text-neutral-400">Servicio</dt>
-                    <dd className="text-right font-semibold">{service?.nombre ?? "—"}</dd>
-                  </div>
-                  <div className="flex items-start justify-between gap-4">
+<div className="flex items-start justify-between gap-4">
                     <dt className="text-neutral-400">Barbero</dt>
                     <dd className="text-right font-semibold">
                       {selectedBarber?.nombre ?? "Sin preferencia"}
                     </dd>
                   </div>
-                  <div className="flex items-start justify-between gap-4">
+<div className="flex items-start justify-between gap-4">
+                    <dt className="text-neutral-400">Servicio</dt>
+                    <dd className="text-right font-semibold">{service?.nombre ?? "—"}</dd>
+                  </div>                  <div className="flex items-start justify-between gap-4">
                     <dt className="text-neutral-400">Fecha</dt>
                     <dd className="text-right font-semibold capitalize">
                       {date ? formatDateLong(date) : "Elige un día"}
@@ -985,98 +1120,6 @@ export default function FiescoPublic({
               </aside>
             </div>
           )}
-        </div>
-      </section>
-
-      {/* Equipo */}
-      <section id="equipo" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <SectionHeading eyebrow="Manos expertas" title="El equipo" />
-          <p className="max-w-sm text-sm leading-relaxed text-neutral-500">
-            Toca a tu barbero para agendar directo con él, o deja que la barbería
-            te asigne al primero disponible.
-          </p>
-        </div>
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <button
-            type="button"
-            aria-pressed={barberId === "any"}
-            onClick={() => chooseBarber("any", true)}
-            className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
-              barberId === "any"
-                ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
-                : "border-neutral-200 bg-white hover:border-neutral-400"
-            }`}
-          >
-            <span
-              className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
-                barberId === "any" ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
-              }`}
-              aria-hidden
-            >
-              {business.nombre.charAt(0).toUpperCase()}
-            </span>
-            <span className="mt-4 block font-display text-2xl font-semibold">
-              Sin preferencia
-            </span>
-            <span className={`mt-1 block text-sm ${barberId === "any" ? "text-neutral-300" : "text-neutral-500"}`}>
-              Primero disponible
-            </span>
-            <span
-              className="mt-4 block text-sm font-semibold underline underline-offset-4"
-              style={barberId === "any" ? { color: GOLD } : undefined}
-            >
-              {barberId === "any" ? "Elegido · agendar" : "Agendar así"}
-            </span>
-          </button>
-          {data.barbers.map((b) => {
-            const selected = barberId === b.id;
-            return (
-              <button
-                key={b.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => chooseBarber(b.id, true)}
-                className={`group rounded-3xl border p-6 text-center transition hover:-translate-y-0.5 hover:shadow-lg ${focusCls} ${
-                  selected
-                    ? "border-neutral-950 bg-neutral-950 text-white shadow-lg"
-                    : "border-neutral-200 bg-white hover:border-neutral-400"
-                }`}
-              >
-                {b.foto_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={b.foto_url}
-                    alt={b.nombre}
-                    className="mx-auto h-24 w-24 rounded-full object-cover ring-2 ring-neutral-100"
-                  />
-                ) : (
-                  <span
-                    className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full font-display text-4xl font-semibold ${
-                      selected ? "bg-white text-neutral-950" : "bg-neutral-950 text-white"
-                    }`}
-                    aria-hidden
-                  >
-                    {b.nombre.charAt(0)}
-                  </span>
-                )}
-                <span className="mt-4 block font-display text-2xl font-semibold">
-                  {b.nombre}
-                </span>
-                {b.especialidad && (
-                  <span className={`mt-1 block text-sm ${selected ? "text-neutral-300" : "text-neutral-500"}`}>
-                    {b.especialidad}
-                  </span>
-                )}
-                <span
-                  className="mt-4 block text-sm font-semibold underline underline-offset-4"
-                  style={selected ? { color: GOLD } : undefined}
-                >
-                  {selected ? "Elegido · agendar" : "Agendar con él"}
-                </span>
-              </button>
-            );
-          })}
         </div>
       </section>
 
@@ -1226,11 +1269,6 @@ export default function FiescoPublic({
                 </p>
               )}
               <div className="mt-5 flex flex-wrap gap-2">
-                {business.url_mapa && (
-                  <a href={business.url_mapa} target="_blank" rel="noreferrer" className={`inline-flex min-h-[44px] items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200 ${focusCls}`}>
-                    Cómo llegar
-                  </a>
-                )}
                 {business.instagram && (
                   <a href={business.instagram} target="_blank" rel="noreferrer" className={`inline-flex min-h-[44px] items-center rounded-full border border-neutral-600 px-5 py-2.5 text-sm font-medium transition hover:border-white ${focusCls}`}>
                     Instagram
@@ -1302,7 +1340,7 @@ export default function FiescoPublic({
                 </p>
               )}
               <a
-                href="#citas"
+                href="#equipo"
                 className={`mt-6 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-4 ${focusCls}`}
                 style={{ color: GOLD }}
               >
@@ -1310,6 +1348,22 @@ export default function FiescoPublic({
               </a>
             </div>
           </div>
+
+          {mapEmbedUrl(business) && (
+            <div className="mt-10 overflow-hidden rounded-3xl border border-white/10 bg-neutral-900">
+              <iframe
+                src={mapEmbedUrl(business) ?? undefined}
+                title={`Mapa para llegar a ${business.nombre}`}
+                width="600"
+                height="450"
+                style={{ border: 0 }}
+                allowFullScreen
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+                className="h-[320px] w-full sm:h-[450px]"
+              />
+            </div>
+          )}
         </div>
       </section>
 
