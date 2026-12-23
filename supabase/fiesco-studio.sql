@@ -1067,3 +1067,4 @@ end $$;
 
 grant select (latitud, longitud) on public.businesses to anon, authenticated;
 grant update (latitud, longitud) on public.businesses to authenticated;
+/*Revisar*/
