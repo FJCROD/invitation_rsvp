@@ -1,5 +1,6 @@
 "use client";
 
+import { FaInstagram, FaFacebookF, FaTiktok } from "react-icons/fa6";
 import BrandMap from "@/components/map/BrandMap";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
@@ -1258,23 +1259,26 @@ export default function FiescoPublic({
           <div className="mt-10 grid gap-10 md:grid-cols-3">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-neutral-300">
-                <IconPin className="h-4 w-4" /> Redes
+                Redes
               </h3>
               <div className="mt-5 flex flex-wrap gap-2">
-                {business.instagram && (
-                  <a href={business.instagram} target="_blank" rel="noreferrer" className={`inline-flex min-h-[44px] items-center rounded-full border border-neutral-600 px-5 py-2.5 text-sm font-medium transition hover:border-white ${focusCls}`}>
-                    Instagram
-                  </a>
-                )}
-                {business.facebook && (
-                  <a href={business.facebook} target="_blank" rel="noreferrer" className={`inline-flex min-h-[44px] items-center rounded-full border border-neutral-600 px-5 py-2.5 text-sm font-medium transition hover:border-white ${focusCls}`}>
-                    Facebook
-                  </a>
-                )}
-                {business.tiktok && (
-                  <a href={business.tiktok} target="_blank" rel="noreferrer" className={`inline-flex min-h-[44px] items-center rounded-full border border-neutral-600 px-5 py-2.5 text-sm font-medium transition hover:border-white ${focusCls}`}>
-                    TikTok
-                  </a>
+                {[
+                  { nombre: "Instagram", url: business.instagram, Icono: FaInstagram },
+                  { nombre: "Facebook", url: business.facebook, Icono: FaFacebookF },
+                  { nombre: "TikTok", url: business.tiktok, Icono: FaTiktok },
+                ].map(({ nombre, url, Icono }) =>
+                  url ? (
+                    <a
+                      key={nombre}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border border-neutral-600 px-5 py-2.5 text-sm font-medium transition hover:border-white ${focusCls}`}
+                    >
+                      <Icono className="h-4 w-4 shrink-0" aria-hidden />
+                      {nombre}
+                    </a>
+                  ) : null,
                 )}
               </div>
             </div>
