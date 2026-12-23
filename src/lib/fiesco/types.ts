@@ -27,6 +27,8 @@ export type Business = {
   suspendido_desde: string | null;
   // motivo_suspension es interno de AsuFran: nunca se selecciona ni se
   // expone en el frontend.
+  latitud: number | null;
+  longitud: number | null;
 };
 
 export type Service = {

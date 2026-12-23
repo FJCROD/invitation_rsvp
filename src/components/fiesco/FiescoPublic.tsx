@@ -1,5 +1,6 @@
 "use client";
 
+import BrandMap from "@/components/map/BrandMap";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   addDays,
@@ -1257,17 +1258,8 @@ export default function FiescoPublic({
           <div className="mt-10 grid gap-10 md:grid-cols-3">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-neutral-300">
-                <IconPin className="h-4 w-4" /> Dirección
+                <IconPin className="h-4 w-4" /> Redes
               </h3>
-              {business.direccion ? (
-                <p className="mt-3 text-sm leading-relaxed text-neutral-300">
-                  {business.direccion}
-                </p>
-              ) : (
-                <p className="mt-3 text-sm text-neutral-500">
-                  Dirección por configurar en el panel.
-                </p>
-              )}
               <div className="mt-5 flex flex-wrap gap-2">
                 {business.instagram && (
                   <a href={business.instagram} target="_blank" rel="noreferrer" className={`inline-flex min-h-[44px] items-center rounded-full border border-neutral-600 px-5 py-2.5 text-sm font-medium transition hover:border-white ${focusCls}`}>
@@ -1349,18 +1341,32 @@ export default function FiescoPublic({
             </div>
           </div>
 
-          {mapEmbedUrl(business) && (
-            <div className="mt-10 overflow-hidden rounded-3xl border border-white/10 bg-neutral-900">
-              <iframe
-                src={mapEmbedUrl(business) ?? undefined}
-                title={`Mapa para llegar a ${business.nombre}`}
-                width="600"
-                height="450"
-                style={{ border: 0 }}
-                allowFullScreen
-                loading="lazy"
-                referrerPolicy="strict-origin-when-cross-origin"
-                className="h-[320px] w-full sm:h-[450px]"
+          <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-neutral-300">
+            <IconPin className="h-4 w-4" /> Dirección
+          </h3>
+          {business.direccion ? (
+            <p className="mt-3 text-sm leading-relaxed text-neutral-300">
+              {business.direccion}
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-neutral-500">
+              Dirección por configurar en el panel.
+            </p>
+          )}
+          {business.url_mapa && (
+                  <a href={business.url_mapa} target="_blank" rel="noreferrer" className={`inline-flex min-h-[44px] items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200 ${focusCls}`}>
+                    Cómo llegar
+                  </a>
+          )}
+          {business.latitud != null && business.longitud != null && (
+            <div className="-mx-5 mt-10">
+              <BrandMap
+                nombre={business.nombre}
+                direccion={business.direccion ?? ""}
+                horario={todayHoursLabel}
+                foto={data.gallery.find((g) => g.categoria === "studio")?.foto_url ?? business.logo_url ?? null}
+                latitud={business.latitud}
+                longitud={business.longitud}
               />
             </div>
           )}

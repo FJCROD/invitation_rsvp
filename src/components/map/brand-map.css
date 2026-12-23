@@ -1,0 +1,37 @@
+.mapa-marca { width: 100%; background: #f8f4ec; }
+/* !important: maplibre-gl.css pone position: relative en el contenedor */
+.mapa-lienzo { width: 100%; height: clamp(360px, 60svh, 560px) !important; }
+.mapa-error { padding: 3rem 1.5rem; text-align: center; }
+
+.pin { width: 64px; height: 74px; cursor: pointer; visibility: hidden; }
+.pin.visible { visibility: visible; }
+.pin-cuerpo { position: relative; width: 64px; height: 74px; transform-origin: 50% 100%; }
+.pin-cuerpo::after {
+  content: ""; position: absolute; left: 24px; bottom: 2px;
+  border: 8px solid transparent; border-top-color: var(--barber-accent, #3b342c); border-bottom: 0;
+}
+.pin-foto {
+  box-sizing: border-box; width: 64px; height: 64px; border-radius: 50%;
+  border: 3px solid var(--barber-accent, #3b342c); background: #ebd3a8 center / cover;
+  box-shadow: 0 6px 14px rgb(59 52 44 / 0.3);
+}
+.pin:focus-visible { outline: 3px solid #2f5557; outline-offset: 3px; }
+.pin.cae .pin-cuerpo { animation: caida 0.9s both; }
+
+@keyframes caida {
+  0%   { transform: translateY(-280px); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  55%  { transform: translateY(0) scale(1.12, 0.88); animation-timing-function: ease-out; }
+  70%  { transform: translateY(-36px); animation-timing-function: ease-in; }
+  83%  { transform: translateY(0) scale(1.05, 0.95); animation-timing-function: ease-out; }
+  92%  { transform: translateY(-9px); animation-timing-function: ease-in; }
+  100% { transform: translateY(0); }
+}
+
+.mapa-marca .maplibregl-popup-content {
+  padding: 16px 20px; border-radius: 4px; background: #f8f4ec; color: #3b342c;
+  font-family: var(--font-body), sans-serif; line-height: 1.5;
+}
+.tarjeta-nombre { font-family: var(--font-display), serif; font-size: 1.35rem; font-weight: 600; margin: 0 0 4px; padding-right: 12px; }
+.tarjeta p { margin: 4px 0 0; }
+.mapa-marca .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: #f8f4ec; }
+.mapa-marca .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: #f8f4ec; }

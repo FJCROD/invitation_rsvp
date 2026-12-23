@@ -62,7 +62,7 @@ function fallback(warning: string): PublicData {
  * revoca el SELECT de las demás columnas (privilegios por columna).
  */
 export const BUSINESS_PUBLIC_COLUMNS =
-  "id,nombre,slug,frase,logo_url,color_acento,whatsapp,direccion,url_mapa,url_resenas_google,instagram,facebook,tiktok,zona_horaria,anticipacion_minima_horas,dias_maximos_apartar,activo,estado_servicio" as const;
+  "id,nombre,slug,frase,logo_url,color_acento,whatsapp,direccion,url_mapa,url_resenas_google,instagram,facebook,tiktok,zona_horaria,anticipacion_minima_horas,dias_maximos_apartar,activo,estado_servicio,latitud,longitud" as const;
 
 const SERVICE_STATUSES: ServiceStatus[] = ["activo", "gracia", "suspendido", "cancelado"];
 

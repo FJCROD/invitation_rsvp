@@ -56,6 +56,8 @@ export const seedPublicData: Omit<PublicData, "fromDatabase" | "configWarning"> 
     fecha_proximo_pago: null,
     ultimo_pago_en: null,
     suspendido_desde: null,
+    latitud: null,
+    longitud: null,
   },
   services: [
     { id: SVC(1), business_id: BIZ, nombre: "Corte", descripcion: "Corte a tijera y máquina, lavado y peinado.", precio: 250, duracion_minutos: 45, activo: true, orden: 1 },
