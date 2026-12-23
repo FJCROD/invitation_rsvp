@@ -378,3 +378,20 @@ npm run typecheck
 node --experimental-strip-types scripts/test-fiesco-availability.mjs
 npm run build
 ```
+
+## Panel maestro AsuFran (/asufran-admin)
+
+Solo para el dueño de AsuFran. Requiere correr el bloque "Panel maestro"
+de `supabase/fiesco-studio.sql` y darte de alta una vez:
+
+```sql
+insert into public.platform_admins (user_id)
+select id from auth.users where email = 'TU-CORREO';
+```
+
+Desde ahí: alta de negocios (slug automático, base editable opcional),
+lista con citas/barberos/servicios, cambio de estado de renta
+(activo/gracia/suspendido/cancelado, reactivar registra el pago) y
+vinculación del correo admin. El correo del negocio debe existir antes
+en Supabase Auth (Authentication > Users); el panel no crea contraseñas
+ni usa la service_role en el navegador.
