@@ -2050,6 +2050,8 @@ function PageTab(props: {
     color_acento: business.color_acento ?? "",
     whatsapp: business.whatsapp ?? "",
     direccion: business.direccion ?? "",
+    latitud: business.latitud != null ? String(business.latitud) : "",
+    longitud: business.longitud != null ? String(business.longitud) : "",
     url_mapa: business.url_mapa ?? "",
     url_resenas_google: business.url_resenas_google ?? "",
     instagram: business.instagram ?? "",
@@ -2122,7 +2124,15 @@ function PageTab(props: {
           </div>
           {bizField("WhatsApp del negocio (10 dígitos)", "whatsapp", "55 1234 5678")}
           {bizField("Dirección", "direccion")}
-          {bizField("Enlace de mapa (Google Maps)", "url_mapa", "https://maps.google.com/…")}
+          {bizField("Latitud del mapa", "latitud", "19.6469")}
+          {bizField("Longitud del mapa", "longitud", "-99.2169")}
+          <p className="text-xs leading-5 text-neutral-400 sm:col-span-2">
+            Para el pin del mapa: en Google Maps, clic derecho sobre tu
+            barbería y copia las coordenadas. Pega el primer número en
+            latitud y el segundo en longitud. Déjalos vacíos si no quieres
+            mostrar el mapa.
+          </p>
+          {bizField("Enlace de mapa (Google Maps)", "url_mapa", "Enlace de Google Maps o de Insertar mapa")}
           {bizField("Enlace de reseñas de Google", "url_resenas_google", "https://g.page/…")}
           {bizField("Instagram", "instagram", "https://www.instagram.com/tu-barberia/")}
           {bizField("Facebook", "facebook")}
@@ -2150,12 +2160,37 @@ function PageTab(props: {
               );
               return;
             }
-            const payload = Object.fromEntries(
-              Object.entries(biz).map(([k, v]) => [
-                k,
-                k === "nombre" ? v.trim() : v.trim() || null,
-              ]),
-            );
+            const latTxt = biz.latitud.trim().replace(",", ".");
+            const lngTxt = biz.longitud.trim().replace(",", ".");
+            const latitud = latTxt ? Number(latTxt) : null;
+            const longitud = lngTxt ? Number(lngTxt) : null;
+            if (
+              (latTxt && !lngTxt) ||
+              (!latTxt && lngTxt) ||
+              (latitud != null && (!Number.isFinite(latitud) || latitud < -90 || latitud > 90)) ||
+              (longitud != null && (!Number.isFinite(longitud) || longitud < -180 || longitud > 180))
+            ) {
+              await run(
+                async () => ({
+                  error: {
+                    message:
+                      "Latitud y longitud van juntas y deben ser números válidos (ej. 19.6469 y -99.2169), o déjalas vacías.",
+                  },
+                }),
+                "",
+              );
+              return;
+            }
+            const payload = {
+              ...Object.fromEntries(
+                Object.entries(biz).map(([k, v]) => [
+                  k,
+                  k === "nombre" ? v.trim() : v.trim() || null,
+                ]),
+              ),
+              latitud,
+              longitud,
+            };
             const ok = await run(
               async () => supabase.from("businesses").update(payload).eq("id", business.id),
               "Datos del negocio guardados.",

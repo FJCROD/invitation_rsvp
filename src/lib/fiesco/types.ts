@@ -11,6 +11,8 @@ export type Business = {
   color_acento: string | null;
   whatsapp: string | null;
   direccion: string | null;
+  latitud: number | null;
+  longitud: number | null;
   url_mapa: string | null;
   url_resenas_google: string | null;
   instagram: string | null;
@@ -27,8 +29,6 @@ export type Business = {
   suspendido_desde: string | null;
   // motivo_suspension es interno de AsuFran: nunca se selecciona ni se
   // expone en el frontend.
-  latitud: number | null;
-  longitud: number | null;
 };
 
 export type Service = {

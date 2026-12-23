@@ -7,23 +7,19 @@ import { loadBusinessMeta } from "@/lib/fiesco/data";
 // Supabase Auth y perfil en ESE negocio (validado en el componente y RLS).
 export const dynamic = "force-dynamic";
 
-// src/app/[slug]/admin/page.tsx
-
-
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const business = await loadBusinessMeta(slug);
-
   const title = business
     ? `Panel del negocio · ${business.nombre}`
     : "Panel del negocio";
-
   const description = business
     ? `Administra citas, servicios, barberos y horarios de ${business.nombre}.`
     : "Administra tu negocio en AsuFran Studio AI.";
-
+  // openGraph/twitter propios: si no se ponen, Next hereda los del
+  // layout raíz y al compartir la liga sale otra página.
   return {
     title,
     description,

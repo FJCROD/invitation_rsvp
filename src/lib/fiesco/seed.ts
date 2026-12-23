@@ -43,6 +43,8 @@ export const seedPublicData: Omit<PublicData, "fromDatabase" | "configWarning"> 
     color_acento: DEFAULT_ACCENT,
     whatsapp: null,
     direccion: "Cuautitlán Izcalli, Estado de México",
+    latitud: null,
+    longitud: null,
     url_mapa: null,
     url_resenas_google: null,
     instagram: "https://www.instagram.com/fiesco_studio/",
@@ -56,8 +58,6 @@ export const seedPublicData: Omit<PublicData, "fromDatabase" | "configWarning"> 
     fecha_proximo_pago: null,
     ultimo_pago_en: null,
     suspendido_desde: null,
-    latitud: null,
-    longitud: null,
   },
   services: [
     { id: SVC(1), business_id: BIZ, nombre: "Corte", descripcion: "Corte a tijera y máquina, lavado y peinado.", precio: 250, duracion_minutos: 45, activo: true, orden: 1 },

@@ -1048,3 +1048,22 @@ insert into public.products (id, business_id, nombre, descripcion, precio, orden
   ('80000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', 'Shampoo sin sal', 'Ideal después de botox o alisado.', 240, 3),
   ('80000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'Bálsamo para barba', 'Suaviza y ayuda a peinar.', 230, 4)
 on conflict (id) do nothing;
+
+-- AsuFran: columnas de mapa para businesses (seguro de re-correr, no borra datos)
+alter table public.businesses add column if not exists latitud double precision;
+alter table public.businesses add column if not exists longitud double precision;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'businesses_latitud_check') then
+    alter table public.businesses add constraint businesses_latitud_check
+      check (latitud between -90 and 90);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'businesses_longitud_check') then
+    alter table public.businesses add constraint businesses_longitud_check
+      check (longitud between -180 and 180);
+  end if;
+end $$;
+
+grant select (latitud, longitud) on public.businesses to anon, authenticated;
+grant update (latitud, longitud) on public.businesses to authenticated;
