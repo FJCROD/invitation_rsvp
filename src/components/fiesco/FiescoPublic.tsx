@@ -1322,14 +1322,16 @@ export default function FiescoPublic({
                 visita.
               </p>
               {business.url_resenas_google ? (
-                <a
-                  href={business.url_resenas_google}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={`mt-5 inline-flex min-h-[48px] items-center rounded-full bg-white px-6 py-3 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200 ${focusCls}`}
-                >
-                  Ver reseñas en Google
-                </a>
+                <p>
+                  <a
+                    href={business.url_resenas_google}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`mt-5 inline-flex min-h-[48px] items-center rounded-full bg-white px-6 py-3 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200 ${focusCls}`}
+                  >
+                    Ver reseñas en Google
+                  </a>
+                </p>
               ) : (
                 <p className="mt-5 text-sm text-neutral-500">
                   Enlace de reseñas por configurar en el panel.
